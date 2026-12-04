@@ -4,12 +4,11 @@ import java.time.LocalDateTime;
 
 public record Usuario(
         long id,
+        String firebaseUid,
         String nombre,
         String apellidos,
         String email,
         String telefono,
-        String passwordHash,
-        String googleSub,
         Rol rol,
         boolean activo,
         LocalDateTime createdAt) {

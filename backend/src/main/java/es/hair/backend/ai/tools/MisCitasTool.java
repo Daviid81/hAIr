@@ -41,7 +41,7 @@ public class MisCitasTool implements AiTool {
     @Override
     public ObjectNode execute(JsonNode args, ToolContext ctx) {
         ArrayNode lista = mapper.createArrayNode();
-        // usuarioId: sale del contexto (JWT), nunca de los argumentos que genera el modelo.
+        // usuarioId: sale del contexto autenticado, nunca de los argumentos que genera el modelo.
         for (CitaResumen c : citas.citasProximas(ctx.usuarioId())) {
             ObjectNode n = lista.addObject();
             n.put("id", c.id());

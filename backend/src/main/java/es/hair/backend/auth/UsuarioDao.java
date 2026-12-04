@@ -17,7 +17,7 @@ import java.util.Optional;
 public class UsuarioDao {
 
     private static final String SELECT_COLUMNS =
-            "id, nombre, apellidos, email, telefono, password_hash, google_sub, rol, activo, created_at";
+            "id, firebase_uid, nombre, apellidos, email, telefono, rol, activo, created_at";
 
     private final DataSource dataSource;
 
@@ -25,12 +25,12 @@ public class UsuarioDao {
         this.dataSource = dataSource;
     }
 
-    public Optional<Usuario> buscarPorEmail(String email) {
-        return buscar("SELECT " + SELECT_COLUMNS + " FROM usuario WHERE email = ?", email);
+    public Optional<Usuario> buscarPorFirebaseUid(String firebaseUid) {
+        return buscar("SELECT " + SELECT_COLUMNS + " FROM usuario WHERE firebase_uid = ?", firebaseUid);
     }
 
-    public Optional<Usuario> buscarPorGoogleSub(String googleSub) {
-        return buscar("SELECT " + SELECT_COLUMNS + " FROM usuario WHERE google_sub = ?", googleSub);
+    public Optional<Usuario> buscarPorEmail(String email) {
+        return buscar("SELECT " + SELECT_COLUMNS + " FROM usuario WHERE email = ?", email);
     }
 
     public Optional<Usuario> buscarPorId(long id) {
@@ -46,32 +46,34 @@ public class UsuarioDao {
         }
     }
 
-    public Usuario crearConPassword(String nombre, String apellidos, String email,
-                                    String telefono, String passwordHash) {
+    public Usuario crearDesdeFirebase(String firebaseUid, String nombre, String apellidos, String email) {
         String sql = """
-                INSERT INTO usuario (nombre, apellidos, email, telefono, password_hash, rol, activo)
-                VALUES (?, ?, ?, ?, ?, 'CLIENTE', TRUE)
-                """;
-        return insertar(sql, statement -> {
-            statement.setString(1, nombre);
-            statement.setString(2, apellidos);
-            statement.setString(3, email);
-            statement.setString(4, telefono);
-            statement.setString(5, passwordHash);
-        });
-    }
-
-    public Usuario crearConGoogle(String nombre, String apellidos, String email, String googleSub) {
-        String sql = """
-                INSERT INTO usuario (nombre, apellidos, email, google_sub, rol, activo)
+                INSERT INTO usuario (firebase_uid, nombre, apellidos, email, rol, activo)
                 VALUES (?, ?, ?, ?, 'CLIENTE', TRUE)
                 """;
         return insertar(sql, statement -> {
-            statement.setString(1, nombre);
-            statement.setString(2, apellidos);
-            statement.setString(3, email);
-            statement.setString(4, googleSub);
+            statement.setString(1, firebaseUid);
+            statement.setString(2, nombre);
+            statement.setString(3, apellidos);
+            statement.setString(4, email);
         });
+    }
+
+    public Usuario actualizarEmail(String firebaseUid, String email) {
+        String sql = "UPDATE usuario SET email = ? WHERE firebase_uid = ?";
+        try (Connection connection = dataSource.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, email);
+            statement.setString(2, firebaseUid);
+            statement.executeUpdate();
+        } catch (SQLException e) {
+            if (e.getErrorCode() == 1062) {
+                throw new UsuarioDuplicadoException();
+            }
+            throw new RepositorioException("No se pudo actualizar el correo del usuario", e);
+        }
+        return buscarPorFirebaseUid(firebaseUid)
+                .orElseThrow(() -> new RepositorioException("No se encontró el usuario actualizado"));
     }
 
     private Optional<Usuario> buscar(String sql, String valor) {
@@ -114,12 +116,11 @@ public class UsuarioDao {
         Timestamp createdAt = result.getTimestamp("created_at");
         return new Usuario(
                 result.getLong("id"),
+                result.getString("firebase_uid"),
                 result.getString("nombre"),
                 result.getString("apellidos"),
                 result.getString("email"),
                 result.getString("telefono"),
-                result.getString("password_hash"),
-                result.getString("google_sub"),
                 Rol.valueOf(result.getString("rol")),
                 result.getBoolean("activo"),
                 createdAt == null ? null : createdAt.toLocalDateTime());

@@ -182,25 +182,20 @@ A partir de ese momento se podrá utilizar `npm` directamente.
 
 El proyecto utiliza MySQL como sistema gestor de bases de datos.
 
-Para preparar el entorno:
+Para preparar una instalación nueva:
 
 1. Instalar MySQL Server.
 2. Iniciar el servicio de MySQL.
-3. Crear la base de datos correspondiente al proyecto.
-4. Ejecutar los scripts SQL disponibles en la carpeta `database/`, siguiendo el orden indicado por el equipo.
-5. Configurar las credenciales de conexión del backend.
+3. Ejecutar `database/schema.sql`; este script crea y selecciona la base `hAIr`.
+4. Copiar `backend/.env.example` a `backend/.env` y rellenar las credenciales de conexión.
 
-La configuración de conexión se encuentra en:
+El backend lee las variables desde `backend/.env` cuando se inicia con el script de Windows. También acepta un `.env` en la raíz como alternativa. En producción, configúralas directamente en el entorno del servicio.
 
-```text
-backend/src/main/resources/application.properties
-```
-
-Los datos de conexión deben coincidir con los de la instalación local de cada integrante.
-
-**Importante:** No se deben subir contraseñas personales ni credenciales privadas al repositorio. Cada integrante debe configurar sus propias credenciales siguiendo las instrucciones del equipo.
+No se deben subir contraseñas personales ni credenciales privadas al repositorio. Para migrar una tabla antigua, sigue la sección de base de datos de [`Configuracion-Firebase.md`](./Configuracion-Firebase.md).
 
 ## 6. Preparar el backend
+
+Copiar `backend/.env.example` a `backend/.env` y configurar MySQL y Firebase Admin. Para obtener las credenciales de Firebase sigue [`Configuracion-Firebase.md`](./Configuracion-Firebase.md).
 
 Abrir una terminal y acceder a la carpeta:
 
@@ -236,7 +231,7 @@ Este comando descarga las dependencias necesarias, compila el proyecto y ejecuta
 
 ### 6.3. Arrancar Spring Boot
 
-Ejecutar:
+Ejecutar `iniciar-backed.bat` desde el explorador o VS Code. El script comprueba JDK 21, carga las variables de entorno e inicia Spring Boot. El comando Maven directo de abajo no carga `.env`; úsalo solo si ya exportaste las variables de entorno en esa terminal.
 
 ```cmd
 mvnw.cmd spring-boot:run
@@ -254,6 +249,8 @@ No cerrar esta terminal mientras se esté utilizando el backend.
 
 ## 7. Preparar el frontend
 
+Copiar `frontend/.env.example` a `frontend/.env.local` y rellenar la configuración web de Firebase y `VITE_API_URL`. Vite carga automáticamente `.env` y `.env.local` desde `frontend/`.
+
 Abrir una segunda terminal y acceder a la carpeta:
 
 ```cmd
@@ -265,7 +262,7 @@ cd hAIr\frontend
 Ejecutar:
 
 ```cmd
-npm install
+npm ci
 ```
 
 Este comando instala las dependencias definidas en `package.json`.
@@ -300,8 +297,8 @@ Para trabajar con hAIr, es necesario mantener abiertos dos procesos:
 
 | Terminal | Carpeta | Comando |
 |---|---|---|
-| Terminal 1 | `backend/` | `mvnw.cmd spring-boot:run` |
-| Terminal 2 | `frontend/` | `npm run dev` |
+| Terminal 1 | raíz | `iniciar-backed.bat` |
+| Terminal 2 | raíz | `iniciar-frontend.bat` |
 
 Una vez iniciados ambos procesos, abrir el navegador y acceder a:
 
@@ -309,7 +306,7 @@ Una vez iniciados ambos procesos, abrir el navegador y acceder a:
 http://localhost:5173
 ```
 
-El frontend realizará las peticiones HTTP necesarias al backend.
+El frontend realizará las peticiones HTTP necesarias al backend. Para probar registro, login y Google, sigue la sección de comprobación de [`Configuracion-Firebase.md`](./Configuracion-Firebase.md).
 
 ## 9. Problemas frecuentes
 
@@ -394,11 +391,8 @@ cd hAIr/backend
 # Comprobar Maven y Java
 mvnw.cmd -version
 
-# Compilar el backend
-mvnw.cmd clean install
-
-# Arrancar el backend
-mvnw.cmd spring-boot:run
+# Arrancar el backend desde la raíz (carga backend/.env y comprueba JDK 21)
+iniciar-backed.bat
 ```
 
 En otra terminal:
@@ -408,10 +402,10 @@ En otra terminal:
 cd hAIr/frontend
 
 # Instalar dependencias
-npm install
+npm ci
 
-# Arrancar el frontend
-npm run dev
+# Arrancar el frontend (Vite carga frontend/.env y frontend/.env.local)
+iniciar-frontend.bat
 ```
 
 Con estos pasos, cada integrante podrá preparar su entorno local y ejecutar hAIr de manera independiente.

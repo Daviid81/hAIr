@@ -9,6 +9,50 @@ $ErrorActionPreference = "Stop"
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $backendPath = Join-Path $projectRoot "backend"
 
+# Cargar primero el .env específico del backend; usar el de la raíz como alternativa.
+$envFiles = @(
+    (Join-Path $backendPath ".env"),
+    (Join-Path $projectRoot ".env")
+)
+$envFile = $envFiles | Where-Object { Test-Path $_ } | Select-Object -First 1
+
+if ($envFile) {
+    try {
+        $lineNumber = 0
+        foreach ($line in Get-Content -LiteralPath $envFile) {
+            $lineNumber++
+            $trimmedLine = $line.Trim()
+            if (-not $trimmedLine -or $trimmedLine.StartsWith("#")) {
+                continue
+            }
+
+            if ($trimmedLine -notmatch '^([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$') {
+                throw "Formato no válido en la línea $lineNumber."
+            }
+
+            $name = $Matches[1]
+            $value = $Matches[2].Trim()
+            if ($value.Length -ge 2 -and
+                (($value.StartsWith('"') -and $value.EndsWith('"')) -or
+                 ($value.StartsWith("'") -and $value.EndsWith("'")))) {
+                $value = $value.Substring(1, $value.Length - 2)
+            }
+
+            if ($null -eq [Environment]::GetEnvironmentVariable($name, "Process")) {
+                [Environment]::SetEnvironmentVariable($name, $value, "Process")
+            }
+        }
+        Write-Host "Variables locales cargadas desde: $envFile" -ForegroundColor Green
+    }
+    catch {
+        Write-Host "ERROR al leer el archivo de entorno '$envFile': $($_.Exception.Message)" -ForegroundColor Red
+        exit 1
+    }
+}
+else {
+    Write-Host "No se encontró backend\.env ni .env; se usarán variables existentes y valores predeterminados." -ForegroundColor Yellow
+}
+
 # Comprobar que existe la carpeta backend.
 if (-not (Test-Path $backendPath)) {
     Write-Host "ERROR: No se encuentra la carpeta backend." -ForegroundColor Red

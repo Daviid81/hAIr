@@ -1,129 +1,66 @@
 package es.hair.backend.auth;
 
-import com.google.api.client.googleapis.auth.oauth2.GoogleIdToken;
-import es.hair.backend.auth.dto.AuthResponse;
-import es.hair.backend.auth.dto.GoogleLoginRequest;
-import es.hair.backend.auth.dto.LoginRequest;
-import es.hair.backend.auth.dto.RegistroRequest;
 import es.hair.backend.auth.dto.UsuarioDto;
-import es.hair.backend.auth.exception.CredencialesInvalidasException;
-import es.hair.backend.auth.exception.GoogleTokenInvalidoException;
-import es.hair.backend.auth.exception.SolicitudInvalidaException;
 import es.hair.backend.auth.exception.UsuarioDuplicadoException;
-import es.hair.backend.auth.security.JwtTokenService;
+import es.hair.backend.auth.exception.UsuarioInactivoException;
 import es.hair.backend.auth.security.UsuarioAutenticado;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
-import java.nio.charset.StandardCharsets;
 import java.util.Locale;
-import java.util.Optional;
-import java.util.UUID;
 
 @Service
 public class AuthService {
 
     private final UsuarioDao usuarios;
-    private final PasswordEncoder passwordEncoder;
-    private final JwtTokenService tokens;
-    private final GoogleIdTokenVerifierService google;
-    private final String hashDummy;
 
-    public AuthService(UsuarioDao usuarios, PasswordEncoder passwordEncoder, JwtTokenService tokens,
-                       GoogleIdTokenVerifierService google) {
+    public AuthService(UsuarioDao usuarios) {
         this.usuarios = usuarios;
-        this.passwordEncoder = passwordEncoder;
-        this.tokens = tokens;
-        this.google = google;
-        this.hashDummy = passwordEncoder.encode(UUID.randomUUID().toString());
     }
 
-    public AuthResponse registrar(RegistroRequest request) {
-        String password = request.password();
-        if (password.getBytes(StandardCharsets.UTF_8).length > 72) {
-            throw new SolicitudInvalidaException("La contraseña supera el tamaño máximo admitido.");
-        }
-        Usuario usuario = usuarios.crearConPassword(
-                request.nombre().trim(),
-                request.apellidos().trim(),
-                normalizarEmail(request.email()),
-                request.telefono() == null || request.telefono().isBlank() ? null : request.telefono().trim(),
-                passwordEncoder.encode(password));
-        return respuesta(usuario);
-    }
+    public UsuarioAutenticado autenticar(FirebaseIdentity identity) {
+        String email = normalizarEmail(identity.email());
+        Usuario usuario = usuarios.buscarPorFirebaseUid(identity.uid()).orElse(null);
 
-    public AuthResponse login(LoginRequest request) {
-        String email = normalizarEmail(request.email());
-        Optional<Usuario> encontrado = usuarios.buscarPorEmail(email);
-        Usuario usuario = encontrado.orElse(null);
-        String hash = usuario == null || usuario.passwordHash() == null ? hashDummy : usuario.passwordHash();
-        boolean passwordCorrecta = passwordEncoder.matches(request.password(), hash);
-        if (!passwordCorrecta || usuario == null || !usuario.activo() || usuario.passwordHash() == null) {
-            throw new CredencialesInvalidasException();
-        }
-        return respuesta(usuario);
-    }
-
-    public AuthResponse loginGoogle(GoogleLoginRequest request) {
-        GoogleIdToken.Payload payload = google.verificar(request.idToken());
-        String sub = payload.getSubject();
-        String email = normalizarEmail(payload.getEmail());
-        Optional<Usuario> existente = usuarios.buscarPorGoogleSub(sub);
-
-        if (existente.isPresent()) {
-            Usuario usuario = existente.get();
-            if (!usuario.activo()) {
-                throw new CredencialesInvalidasException();
+        if (usuario == null) {
+            if (usuarios.buscarPorEmail(email).isPresent()) {
+                throw new UsuarioDuplicadoException();
             }
-            return respuesta(usuario);
-        }
-
-        String nombre = texto(payload.get("given_name"));
-        String apellidos = texto(payload.get("family_name"));
-        if (nombre.isBlank() || apellidos.isBlank()) {
-            String[] partes = texto(payload.get("name")).trim().split("\\s+", 2);
-            if (nombre.isBlank() && partes.length > 0) {
-                nombre = partes[0];
+            String[] nombre = separarNombre(identity.displayName());
+            try {
+                usuario = usuarios.crearDesdeFirebase(identity.uid(), nombre[0], nombre[1], email);
+            } catch (UsuarioDuplicadoException e) {
+                usuario = usuarios.buscarPorFirebaseUid(identity.uid()).orElseThrow(() -> e);
             }
-            if (apellidos.isBlank() && partes.length > 1) {
-                apellidos = partes[1];
-            }
+        } else if (!usuario.email().equals(email)) {
+            usuario = usuarios.actualizarEmail(identity.uid(), email);
         }
-        if (nombre.isBlank()) {
-            nombre = "Usuario";
+        if (!usuario.activo()) {
+            throw new UsuarioInactivoException();
         }
-        if (apellidos.isBlank()) {
-            apellidos = "Google";
-        }
-
-        try {
-            return respuesta(usuarios.crearConGoogle(nombre, apellidos, email, sub));
-        } catch (UsuarioDuplicadoException e) {
-            Usuario trasCarrera = usuarios.buscarPorGoogleSub(sub).orElse(null);
-            if (trasCarrera != null && trasCarrera.activo()) {
-                return respuesta(trasCarrera);
-            }
-            throw e;
-        }
+        return new UsuarioAutenticado(usuario.id(), usuario.email(), usuario.rol());
     }
 
     public UsuarioDto usuarioActual(UsuarioAutenticado autenticado) {
         Usuario usuario = usuarios.buscarPorId(autenticado.id())
                 .filter(Usuario::activo)
-                .orElseThrow(CredencialesInvalidasException::new);
+                .orElseThrow(UsuarioInactivoException::new);
         return UsuarioDto.desde(usuario);
     }
 
-    private AuthResponse respuesta(Usuario usuario) {
-        return new AuthResponse(tokens.emitir(usuario), "Bearer",
-                JwtTokenService.EXPIRACION_SEGUNDOS, UsuarioDto.desde(usuario));
+    private String[] separarNombre(String displayName) {
+        String nombreCompleto = displayName == null ? "" : displayName.trim();
+        if (nombreCompleto.isBlank()) {
+            return new String[]{"Usuario", ""};
+        }
+        int separador = nombreCompleto.indexOf(' ');
+        if (separador < 0) {
+            return new String[]{nombreCompleto, ""};
+        }
+        return new String[]{nombreCompleto.substring(0, separador),
+                nombreCompleto.substring(separador + 1).trim()};
     }
 
     private String normalizarEmail(String email) {
         return email.trim().toLowerCase(Locale.ROOT);
-    }
-
-    private String texto(Object value) {
-        return value == null ? "" : value.toString().trim();
     }
 }

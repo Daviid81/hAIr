@@ -10,6 +10,11 @@ echo.
 
 :: Acceder a la carpeta frontend.
 cd /d "%~dp0frontend"
+if errorlevel 1 (
+    echo ERROR: No se encuentra la carpeta frontend.
+    pause
+    exit /b 1
+)
 
 :: Comprobar que Node.js esta instalado.
 where node >nul 2>&1
@@ -42,7 +47,14 @@ if not exist "node_modules" (
 )
 
 :: Arrancar Vite.
+echo Vite cargara automaticamente frontend\.env y frontend\.env.local.
 echo Iniciando frontend...
 call npm.cmd run dev
+if errorlevel 1 (
+    echo.
+    echo ERROR: No se pudo iniciar el frontend.
+    pause
+    exit /b 1
+)
 
 pause

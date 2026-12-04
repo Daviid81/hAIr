@@ -1,9 +1,6 @@
 package es.hair.backend.controller;
 
-import es.hair.backend.auth.exception.CredencialesInvalidasException;
-import es.hair.backend.auth.exception.GoogleTokenInvalidoException;
 import es.hair.backend.auth.exception.RepositorioException;
-import es.hair.backend.auth.exception.SolicitudInvalidaException;
 import es.hair.backend.auth.exception.UsuarioDuplicadoException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,14 +23,9 @@ public class GlobalExceptionHandler {
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     @ExceptionHandler({MethodArgumentNotValidException.class, HttpMessageNotReadableException.class,
-            MethodArgumentTypeMismatchException.class, SolicitudInvalidaException.class})
+            MethodArgumentTypeMismatchException.class})
     public ResponseEntity<Map<String, String>> solicitudInvalida(Exception e) {
         return respuesta(HttpStatus.BAD_REQUEST, "La solicitud no es válida.");
-    }
-
-    @ExceptionHandler({CredencialesInvalidasException.class, GoogleTokenInvalidoException.class})
-    public ResponseEntity<Map<String, String>> noAutorizado(Exception e) {
-        return respuesta(HttpStatus.UNAUTHORIZED, "Las credenciales no son válidas.");
     }
 
     @ExceptionHandler(UsuarioDuplicadoException.class)

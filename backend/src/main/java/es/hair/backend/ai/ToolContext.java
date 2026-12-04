@@ -5,7 +5,7 @@ import es.hair.backend.ai.dto.ConfirmacionDto;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Estado de un turno de conversación: quién es el usuario (viene del JWT) y qué datos reales se han consultado. */
+/** Estado de un turno de conversación: quién es el usuario autenticado y qué datos reales se han consultado. */
 public class ToolContext {
 
     private final long usuarioId;

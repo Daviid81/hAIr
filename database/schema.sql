@@ -1,4 +1,3 @@
-
 -- ============================================
 -- BASE DE DATOS: GESTOR DE CITAS PELUQUERIA
 -- ============================================
@@ -11,23 +10,19 @@ USE hAIr;
 
 
 -- ============================================
--- 1. TABLA USUARIO
+-- 1. TABLA USUARIO (vinculada a Firebase Auth)
 -- ============================================
 
 CREATE TABLE usuario (
     id INT AUTO_INCREMENT PRIMARY KEY,
+    firebase_uid VARCHAR(128) NOT NULL UNIQUE,
     nombre VARCHAR(100) NOT NULL,
     apellidos VARCHAR(150) NOT NULL,
     email VARCHAR(254) NOT NULL UNIQUE,
     telefono VARCHAR(20),
-    password_hash VARCHAR(255),
-    google_sub VARCHAR(255) UNIQUE,
     rol ENUM('CLIENTE', 'ADMIN') NOT NULL DEFAULT 'CLIENTE',
     activo BOOLEAN NOT NULL DEFAULT TRUE,
-    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-
-    CONSTRAINT chk_usuario_autenticacion
-    CHECK (password_hash IS NOT NULL OR google_sub IS NOT NULL)
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 

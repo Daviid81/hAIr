@@ -53,10 +53,14 @@ public class UsuarioDao {
                 """;
         return insertar(sql, statement -> {
             statement.setString(1, firebaseUid);
-            statement.setString(2, nombre);
-            statement.setString(3, apellidos);
+            statement.setString(2, valorObligatorio(nombre, "Usuario"));
+            statement.setString(3, valorObligatorio(apellidos, "Sin especificar"));
             statement.setString(4, email);
         });
+    }
+
+    private String valorObligatorio(String valor, String valorPredeterminado) {
+        return valor == null || valor.isBlank() ? valorPredeterminado : valor.trim();
     }
 
     public Usuario actualizarEmail(String firebaseUid, String email) {

@@ -1,6 +1,7 @@
 package es.hair.backend.auth.security;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.google.firebase.auth.AuthErrorCode;
 import com.google.firebase.auth.FirebaseAuthException;
 import es.hair.backend.auth.AuthService;
 import es.hair.backend.auth.FirebaseTokenVerifier;
@@ -50,17 +51,44 @@ public class FirebaseAuthenticationFilter extends OncePerRequestFilter {
                         usuario, null, List.of(new SimpleGrantedAuthority("ROLE_" + usuario.rol().name())));
                 SecurityContextHolder.getContext().setAuthentication(authentication);
             } catch (FirebaseTokenVerifier.FirebaseAuthNoConfiguradoException e) {
+                log.error("Firebase Admin no está configurado; no se puede verificar el ID token en {}",
+                        request.getRequestURI(), e);
                 escribirError(response, HttpServletResponse.SC_SERVICE_UNAVAILABLE,
                         "Firebase Admin no está configurado en el backend.");
                 return;
-            } catch (FirebaseAuthException | IllegalArgumentException | UsuarioInactivoException e) {
-                SecurityContextHolder.clearContext();
+            } catch (FirebaseAuthException e) {
+                if (e.getAuthErrorCode() == AuthErrorCode.CERTIFICATE_FETCH_FAILED) {
+                    log.error("No se pudieron obtener los certificados públicos de Firebase en {}: {}",
+                            request.getRequestURI(), e.getMessage());
+                    escribirError(response, HttpServletResponse.SC_SERVICE_UNAVAILABLE,
+                            "No se pudo contactar con Firebase para verificar el token.");
+                } else {
+                    log.warn("Firebase rechazó el ID token en {}: {}",
+                            request.getRequestURI(), e.getMessage());
+                    escribirError(response, HttpServletResponse.SC_UNAUTHORIZED,
+                            "El token de Firebase no es válido, ha caducado o ha sido revocado.");
+                }
+                return;
+            } catch (IllegalArgumentException e) {
+                log.warn("El ID token de Firebase no contiene una identidad válida en {}: {}",
+                        request.getRequestURI(), e.getMessage());
+                escribirError(response, HttpServletResponse.SC_UNAUTHORIZED,
+                        "El token de Firebase no contiene una identidad válida.");
+                return;
+            } catch (UsuarioInactivoException e) {
+                log.warn("La cuenta autenticada está inactiva para {}", request.getRequestURI());
+                escribirError(response, HttpServletResponse.SC_FORBIDDEN,
+                        "La cuenta de usuario está inactiva.");
+                return;
             } catch (UsuarioDuplicadoException e) {
+                log.warn("No se pudo vincular la cuenta Firebase con un usuario existente en {}",
+                        request.getRequestURI());
                 escribirError(response, HttpServletResponse.SC_CONFLICT,
                         "El correo ya está asociado a otra cuenta de Firebase.");
                 return;
             } catch (RepositorioException e) {
-                log.error("No se pudo sincronizar el usuario autenticado", e);
+                log.error("No se pudo sincronizar el usuario autenticado en {}",
+                        request.getRequestURI(), e);
                 escribirError(response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR,
                         "No se pudo completar la autenticación.");
                 return;

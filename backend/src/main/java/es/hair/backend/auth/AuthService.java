@@ -11,6 +11,9 @@ import java.util.Locale;
 @Service
 public class AuthService {
 
+    private static final String DEFAULT_NAME = "Usuario";
+    private static final String DEFAULT_SURNAME = "Sin especificar";
+
     private final UsuarioDao usuarios;
 
     public AuthService(UsuarioDao usuarios) {
@@ -20,7 +23,7 @@ public class AuthService {
     public UsuarioAutenticado autenticar(FirebaseIdentity identity) {
         String email = normalizarEmail(identity.email());
         Usuario usuario = usuarios.buscarPorFirebaseUid(identity.uid()).orElse(null);
-
+ 
         if (usuario == null) {
             if (usuarios.buscarPorEmail(email).isPresent()) {
                 throw new UsuarioDuplicadoException();
@@ -50,14 +53,18 @@ public class AuthService {
     private String[] separarNombre(String displayName) {
         String nombreCompleto = displayName == null ? "" : displayName.trim();
         if (nombreCompleto.isBlank()) {
-            return new String[]{"Usuario", ""};
+            return new String[]{DEFAULT_NAME, DEFAULT_SURNAME};
         }
         int separador = nombreCompleto.indexOf(' ');
         if (separador < 0) {
-            return new String[]{nombreCompleto, ""};
+            return new String[]{nombreCompleto, DEFAULT_SURNAME};
         }
-        return new String[]{nombreCompleto.substring(0, separador),
-                nombreCompleto.substring(separador + 1).trim()};
+        String nombre = nombreCompleto.substring(0, separador).trim();
+        String apellidos = nombreCompleto.substring(separador + 1).trim();
+        return new String[]{
+                nombre.isBlank() ? DEFAULT_NAME : nombre,
+                apellidos.isBlank() ? DEFAULT_SURNAME : apellidos
+        };
     }
 
     private String normalizarEmail(String email) {

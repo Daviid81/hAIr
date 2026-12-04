@@ -20,6 +20,7 @@ La clave API y el resto de la configuración web se entregan al navegador. No so
    - `FIREBASE_PROJECT_ID`: el Project ID exacto.
    - `GOOGLE_APPLICATION_CREDENTIALS`: ruta absoluta al JSON descargado.
    - `SPRING_DATASOURCE_*`: conexión MySQL local.
+   - `APP_CORS_ALLOWED_ORIGINS`: origen donde Vite sirve el frontend (por defecto `http://localhost:5173`).
 4. El backend usa `GoogleCredentials.getApplicationDefault()` y verifica cada ID token con Firebase Admin, incluyendo su revocación. En producción, prefiere una identidad de servicio administrada por la plataforma (Application Default Credentials) en vez de distribuir un JSON. Configura allí `FIREBASE_PROJECT_ID` y los `SPRING_DATASOURCE_*` como secretos/variables del servicio.
 
 El backend crea o resuelve el usuario local al recibir una petición autorizada. Su identidad se guarda en `usuario.firebase_uid`; no almacena contraseñas ni tokens propios. Un correo ya vinculado a otro UID se rechaza, no se enlaza automáticamente.
@@ -65,8 +66,16 @@ Si tu tabla ya tiene `firebase_uid`, no vuelvas a añadir la columna ni el índi
 
 1. Inicia MySQL y confirma que exista la base `hAIr`.
 2. Ejecuta `iniciar-backed.bat` y `iniciar-frontend.bat`, o usa las instrucciones de [`Configurar-ordenador.md`](./Configurar-ordenador.md).
-3. Abre `http://localhost:5173`, crea una cuenta con correo/contraseña y comprueba que el usuario aparezca en `hAIr.usuario` con su `firebase_uid`.
-4. Cierra sesión, vuelve a entrar con email y, después, prueba **Continuar con Google**.
-5. En el navegador, una petición a `/api/auth/me` debe recibir `200` al incluir un ID token válido; sin token debe recibir `401`.
+3. Abre `http://localhost:5173`, crea una cuenta con correo/contraseña. Al terminar el registro, el frontend obtiene el ID token y llama a `GET /api/auth/me`; el filtro verifica el token y crea el usuario en MySQL si aún no existe.
+4. Cierra sesión y prueba el inicio de sesión con email y **Continuar con Google**. Las cuentas creadas previamente en Firebase se sincronizan en su primer inicio de sesión.
+5. Comprueba el usuario en MySQL:
+
+   ```sql
+   SELECT firebase_uid, nombre, apellidos, email, rol, activo
+   FROM hAIr.usuario
+   WHERE email = 'correo-de-prueba@example.com';
+   ```
+
+6. En el navegador, una petición a `/api/auth/me` debe recibir `200` al incluir un ID token válido; sin token debe recibir `401`. Si falla la verificación o el `INSERT`, revisa la consola del backend: los errores de token se registran como advertencias y los errores JDBC incluyen la excepción original.
 
 Para producción, configura en el proveedor de despliegue las variables equivalentes, el origen CORS real (`APP_CORS_ALLOWED_ORIGINS`), los dominios autorizados de Firebase y las credenciales administradas. No publiques los archivos `.env`, claves de servicio ni copias de seguridad de la base.

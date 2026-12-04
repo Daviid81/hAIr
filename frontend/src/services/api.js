@@ -2,8 +2,7 @@ import { auth } from './firebase'
 
 const apiUrl = (import.meta.env.VITE_API_URL || 'http://localhost:8080').replace(/\/+$/, '')
 
-export async function apiRequest(path, options = {}) {
-  const user = auth?.currentUser
+export async function apiRequest(path, options = {}, user = auth?.currentUser) {
   if (!user) {
     throw new Error('Inicia sesión para continuar.')
   }

@@ -5,6 +5,18 @@
 
 **/target/
 
+# Local environment files; keep only the documented templates tracked.
+.env*
+!.env.example
+!**/.env.example
+
+# Firebase Admin SDK service-account keys.
+**/*service-account*.json
+**/*firebase*adminsdk*.json
+**/*adminsdk*.json
+**/serviceAccount*.json
+**/serviceaccount*.json
+
 # ==========================================
 # NODE / VITE
 # ==========================================

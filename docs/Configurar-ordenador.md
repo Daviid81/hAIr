@@ -6,7 +6,7 @@ Antes de ejecutar el proyecto, es necesario tener instaladas las siguientes herr
 
 | Herramienta | Versión requerida |
 |---|---|
-| Java JDK | 21 |
+| Java JDK | 25 (LTS) |
 | Node.js | Versión LTS |
 | npm | Incluido con Node.js |
 | MySQL Server | Versión compatible con el proyecto |
@@ -42,11 +42,11 @@ hAIr/
 └── docs/
 ```
 
-## 3. Configurar Java 21
+## 3. Configurar Java 25 (LTS)
 
 ### 3.1. Instalar Java
 
-Descargar e instalar el JDK 21.
+Descargar e instalar el JDK 25 (LTS).
 
 Se puede comprobar la instalación ejecutando:
 
@@ -54,7 +54,7 @@ Se puede comprobar la instalación ejecutando:
 java -version
 ```
 
-Debe aparecer una versión 21 de Java.
+Debe aparecer una versión 25 de Java.
 
 ### 3.2. Configurar JAVA_HOME en Windows
 
@@ -65,7 +65,7 @@ Primero, localizar la carpeta de instalación de Java.
 Por ejemplo:
 
 ```text
-C:\Program Files\Java\jdk-21
+C:\Program Files\Java\jdk-25
 ```
 
 La ruta puede variar dependiendo de dónde se haya instalado.
@@ -82,10 +82,10 @@ La ruta puede variar dependiendo de dónde se haya instalado.
 JAVA_HOME
 ```
 
-6. Como valor, introducir la ruta de instalación del JDK 21. Por ejemplo:
+6. Como valor, introducir la ruta de instalación del JDK 25. Por ejemplo:
 
 ```text
-C:\Program Files\Java\jdk-21
+C:\Program Files\Java\jdk-25
 ```
 
 7. Aceptar los cambios.
@@ -103,7 +103,7 @@ C:\Program Files\Java\jdk-21
 También se puede configurar utilizando:
 
 ```cmd
-setx JAVA_HOME "C:\Program Files\Java\jdk-21"
+setx JAVA_HOME "C:\Program Files\Java\jdk-25"
 ```
 
 La ruta debe sustituirse por la instalación real de cada ordenador.
@@ -124,7 +124,7 @@ Después:
 java -version
 ```
 
-La primera orden debe mostrar la ruta del JDK y la segunda debe mostrar Java 21.
+La primera orden debe mostrar la ruta del JDK y la segunda debe mostrar Java 25.
 
 ## 4. Configurar Node.js y npm
 
@@ -190,15 +190,38 @@ Para preparar el entorno:
 4. Ejecutar los scripts SQL disponibles en la carpeta `database/`, siguiendo el orden indicado por el equipo.
 5. Configurar las credenciales de conexión del backend.
 
-La configuración de conexión se encuentra en:
+En `backend/`, copiar `.env.example` como `.env` y sustituir los valores:
 
 ```text
-backend/src/main/resources/application.properties
+DB_URL=jdbc:mysql://localhost:3306/hAIr
+DB_USER=tu_usuario_mysql
+DB_PASS=tu_contraseña_mysql
+JWT_SECRET=secreto_aleatorio_de_al_menos_32_bytes
+GOOGLE_CLIENT_ID=tu-client-id-de-google
+CORS_ORIGIN=http://localhost:5173
 ```
 
-Los datos de conexión deben coincidir con los de la instalación local de cada integrante.
+`JWT_SECRET` debe ser aleatorio y tener al menos 32 bytes. En PowerShell se puede generar con:
+
+```powershell
+$bytes = New-Object byte[] 32
+$rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+$rng.GetBytes($bytes)
+$rng.Dispose()
+[Convert]::ToBase64String($bytes)
+```
+
+Pega el resultado en `JWT_SECRET`. No se debe subir el archivo `.env` al repositorio.
 
 **Importante:** No se deben subir contraseñas personales ni credenciales privadas al repositorio. Cada integrante debe configurar sus propias credenciales siguiendo las instrucciones del equipo.
+
+### Acceso con Google
+
+Crear un cliente OAuth de tipo aplicación web en Google Cloud y autorizar `http://localhost:5173` como origen JavaScript. Usar el mismo ID de cliente en `backend/.env` (`GOOGLE_CLIENT_ID`) y en `frontend/.env` (`VITE_GOOGLE_CLIENT_ID`). El backend verifica la credencial recibida; los usuarios nuevos se guardan automáticamente en la tabla `usuario`.
+
+Para entrar con correo y contraseña, el usuario debe existir en `usuario` y tener `password_hash` generado con BCrypt.
+
+Copiar también `frontend/.env.example` como `frontend/.env` y configurar allí el ID de cliente de Google. Reiniciar Vite después de cambiar las variables del frontend.
 
 ## 6. Preparar el backend
 
@@ -216,7 +239,7 @@ Ejecutar:
 mvnw.cmd -version
 ```
 
-Debe aparecer la versión de Maven y Java 21.
+Debe aparecer la versión de Maven y Java 25.
 
 En PowerShell también se puede utilizar:
 
@@ -317,18 +340,18 @@ El frontend realizará las peticiones HTTP necesarias al backend.
 
 **Causa:** Java no está configurado correctamente.
 
-**Solución:** comprobar que `JAVA_HOME` apunta a la carpeta raíz del JDK 21, no a la carpeta `bin`.
+**Solución:** comprobar que `JAVA_HOME` apunta a la carpeta raíz del JDK 25, no a la carpeta `bin`.
 
 Ejemplo correcto:
 
 ```text
-C:\Program Files\Java\jdk-21
+C:\Program Files\Java\jdk-25
 ```
 
 Ejemplo incorrecto:
 
 ```text
-C:\Program Files\Java\jdk-21\bin
+C:\Program Files\Java\jdk-25\bin
 ```
 
 Después de modificar la variable, abrir una terminal nueva.

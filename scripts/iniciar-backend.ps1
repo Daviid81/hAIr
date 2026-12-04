@@ -80,7 +80,7 @@ foreach ($root in $searchRoots) {
 }
 
 # ==========================================
-# COMPROBAR QUE SEA JDK 21
+# COMPROBAR QUE SEA JDK 25
 # ==========================================
 
 $selectedJava = $null
@@ -103,8 +103,8 @@ foreach ($candidate in ($javaCandidates | Select-Object -Unique)) {
 
         $ErrorActionPreference = $previousErrorActionPreference
 
-        # Aceptar exclusivamente Java 21.
-        if ($versionInfo -match 'version "21(?:\.|")') {
+        # Aceptar exclusivamente Java 25.
+        if ($versionInfo -match 'version "25(?:\.|")') {
 
             $selectedJava = $candidate
             break
@@ -112,14 +112,14 @@ foreach ($candidate in ($javaCandidates | Select-Object -Unique)) {
     }
 }
 
-# Detener la ejecucion si no encontramos Java 21.
+# Detener la ejecucion si no encontramos Java 25.
 if (-not $selectedJava) {
 
     Write-Host ""
-    Write-Host "ERROR: No se ha encontrado un JDK 21." -ForegroundColor Red
+    Write-Host "ERROR: No se ha encontrado un JDK 25." -ForegroundColor Red
     Write-Host ""
-    Write-Host "Instala Java JDK 21 desde:"
-    Write-Host "https://adoptium.net/temurin/releases/?version=21"
+    Write-Host "Instala Java JDK 25 desde:"
+    Write-Host "https://adoptium.net/temurin/releases/?version=25"
     Write-Host ""
 
     exit 1
@@ -134,7 +134,7 @@ $env:JAVA_HOME = $selectedJava
 $env:Path = "$selectedJava\bin;$env:Path"
 
 Write-Host ""
-Write-Host "Java 21 encontrado correctamente." -ForegroundColor Green
+Write-Host "Java 25 encontrado correctamente." -ForegroundColor Green
 Write-Host "JAVA_HOME: $env:JAVA_HOME"
 
 # ==========================================

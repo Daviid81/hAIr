@@ -293,12 +293,11 @@ No cerrar esta terminal mientras se esté utilizando el frontend.
 
 ## 8. Ejecutar la aplicación
 
-Para trabajar con hAIr, es necesario mantener abiertos dos procesos:
+En Windows, ejecutar `iniciar-proyecto.bat` desde la raíz para comprobar el entorno y abrir backend y frontend en terminales separadas. El frontend solo se abre cuando el backend responde correctamente. Si faltan Java 21 o Node.js LTS, el lanzador intenta instalarlos con `winget`; para instalar herramientas con winget puede ser necesario aceptar una solicitud de permisos.
 
-| Terminal | Carpeta | Comando |
-|---|---|---|
-| Terminal 1 | raíz | `iniciar-backed.bat` |
-| Terminal 2 | raíz | `iniciar-frontend.bat` |
+El lanzador puede crear `backend/.env` y `frontend/.env.local` copiando sus plantillas cuando no exista una configuracion equivalente. Rellena las credenciales reales de MySQL y Firebase antes de usar la aplicacion; guarda el JSON de Firebase Admin fuera del repositorio. MySQL tambien debe tener la contrasena root inicial configurada. El lanzador inicia el servicio local si puede y solo importa `database/schema.sql` cuando la base `hAIr` aun no existe y dispone de credenciales para conectarse.
+
+Para iniciar solo un componente, siguen disponibles `iniciar-backend.bat` y `iniciar-frontend.bat` (tambien se conserva `iniciar-backed.bat` por compatibilidad).
 
 Una vez iniciados ambos procesos, abrir el navegador y acceder a:
 
@@ -385,26 +384,17 @@ npm install
 # Descargar el proyecto
 git clone URL_DEL_REPOSITORIO
 
-# Entrar en el backend
-cd hAIr/backend
-
-# Comprobar Maven y Java
-mvnw.cmd -version
-
-# Arrancar el backend desde la raíz (carga backend/.env y comprueba JDK 21)
-iniciar-backed.bat
+# Arrancar backend y frontend en Windows
+iniciar-proyecto.bat
 ```
 
-En otra terminal:
+Para el arranque individual:
 
 ```bash
-# Entrar en el frontend
-cd hAIr/frontend
+# Backend: carga backend/.env (o .env en la raiz) y comprueba JDK 21
+iniciar-backend.bat
 
-# Instalar dependencias
-npm ci
-
-# Arrancar el frontend (Vite carga frontend/.env y frontend/.env.local)
+# Frontend: Vite carga frontend/.env y frontend/.env.local
 iniciar-frontend.bat
 ```
 

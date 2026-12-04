@@ -49,7 +49,11 @@ if not exist "node_modules" (
 :: Arrancar Vite.
 echo Vite cargara automaticamente frontend\.env y frontend\.env.local.
 echo Iniciando frontend...
-call npm.cmd run dev
+if /i "%~1"=="--strict-port" (
+    call npm.cmd run dev -- --port 5173 --strictPort
+) else (
+    call npm.cmd run dev
+)
 if errorlevel 1 (
     echo.
     echo ERROR: No se pudo iniciar el frontend.

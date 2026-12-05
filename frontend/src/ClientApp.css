@@ -1,0 +1,395 @@
+.client {
+  position: relative;
+  display: flex;
+  width: 100%;
+  max-width: 480px;
+  height: 100%;
+  min-height: 100dvh;
+  flex-direction: column;
+  margin: 0 auto;
+  overflow: hidden;
+  border-inline: 1px solid var(--bd);
+  background: var(--bg);
+}
+
+.client-header {
+  position: relative;
+  z-index: 5;
+  display: grid;
+  min-height: 60px;
+  grid-template-columns: 44px 1fr 44px;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--bg);
+}
+
+.client-header h1 {
+  margin: 0;
+  font-size: 16px;
+  text-align: center;
+}
+
+.client-icon-button {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border: 1px solid var(--bd);
+  border-radius: 50%;
+  background: var(--sf);
+  font-size: 20px;
+  line-height: 1;
+}
+
+.client-icon-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.client-avatar {
+  border-color: transparent;
+  background: var(--ac);
+  color: var(--on);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.client-menu {
+  position: absolute;
+  top: calc(100% - 2px);
+  right: 10px;
+  left: 10px;
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid var(--bd);
+  border-radius: 18px;
+  background: var(--sf);
+  box-shadow: 0 12px 32px rgb(2 6 23 / 22%);
+}
+
+.client-menu > strong,
+.client-menu > span {
+  overflow-wrap: anywhere;
+}
+
+.client-muted,
+.client-hint {
+  color: var(--mu);
+  font-size: 13px;
+}
+
+.client-menu button {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px;
+  border: 1px solid var(--bd);
+  border-radius: 12px;
+  background: var(--sf2);
+  text-align: left;
+}
+
+.client-toolbar {
+  display: grid;
+  gap: 8px;
+  padding: 0 10px 8px;
+}
+
+.client-toolbar-button {
+  width: 100%;
+  min-height: 46px;
+  border: 1px solid var(--bd);
+  border-radius: 15px;
+  background: var(--sf);
+  color: var(--ac);
+  font-weight: 700;
+}
+
+.client-content {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.client-maintenance {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  text-align: center;
+}
+
+.client-scissors {
+  display: grid;
+  width: 68px;
+  height: 68px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--ac);
+  color: var(--on);
+  font-size: 32px;
+}
+
+.client-maintenance h2 {
+  margin: 18px 0 4px;
+  font-size: 21px;
+}
+
+.client-maintenance p {
+  max-width: 340px;
+  margin: 0 0 18px;
+  color: var(--mu);
+}
+
+.client-scroll {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+  padding: 8px 12px 20px;
+}
+
+.client-scroll h2 {
+  margin: 4px 0 0;
+  font-size: 19px;
+}
+
+.client-card {
+  flex: none;
+  padding: 14px;
+  border: 1px solid var(--bd);
+  border-radius: 18px;
+  background: var(--sf);
+}
+
+.client-card h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.client-card p {
+  margin: 4px 0 0;
+  color: var(--mu);
+  font-size: 14px;
+}
+
+.client-pill {
+  display: inline-block;
+  margin-top: 9px;
+  padding: 2px 10px;
+  border: 1px solid var(--ok);
+  border-radius: 999px;
+  color: var(--ok);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.client-pill.is-cancelled {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+
+.client-hint {
+  margin: 8px 0 0;
+}
+
+.client-empty {
+  margin: 0;
+  padding: 22px 10px;
+  color: var(--mu);
+  text-align: center;
+}
+
+.client-button,
+.client-primary {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 12px;
+  border: 1px solid var(--bd);
+  border-radius: 12px;
+  background: var(--sf2);
+  font-weight: 700;
+}
+
+.client-primary {
+  border-color: transparent;
+  background: var(--ac);
+  color: var(--on);
+}
+
+.client-danger {
+  margin-top: 12px;
+  border-color: var(--bad);
+  background: transparent;
+  color: var(--bad);
+}
+
+.client-calendar {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px 12px 20px;
+}
+
+.client-month {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.client-month h2 {
+  margin: 0;
+  font-size: 17px;
+  text-transform: capitalize;
+}
+
+.client-calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.client-weekday {
+  padding: 4px 0;
+  color: var(--mu);
+  font-size: 12px;
+  text-align: center;
+}
+
+.client-day {
+  min-width: 0;
+  min-height: 42px;
+  border: 1px solid var(--bd);
+  border-radius: 10px;
+  background: var(--sf2);
+  color: var(--mu);
+}
+
+.client-day.is-available {
+  border: 2px solid var(--ok);
+  background: var(--sf);
+  color: var(--ok);
+  font-weight: 700;
+}
+
+.client-day.is-today {
+  box-shadow: inset 0 0 0 1px #2563eb;
+}
+
+.client-day.is-selected {
+  border-color: var(--ac);
+  box-shadow: 0 0 0 2px var(--ac);
+}
+
+.client-day:disabled {
+  cursor: not-allowed;
+}
+
+.client-slots {
+  margin-top: 18px;
+}
+
+.client-slots h3 {
+  margin: 0 0 8px;
+  font-size: 16px;
+  text-transform: capitalize;
+}
+
+.client-slot-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.client-slot {
+  min-height: 44px;
+  border: 1px solid var(--bd);
+  border-radius: 12px;
+  background: var(--sf2);
+  font-weight: 700;
+}
+
+.client-slot:hover {
+  border-color: var(--ac);
+  background: var(--ac);
+  color: var(--on);
+}
+
+.client-error {
+  z-index: 2;
+  margin: 0 10px 8px;
+  padding: 9px 12px;
+  border: 1px solid var(--bad);
+  border-radius: 12px;
+  color: var(--bad);
+  font-size: 13px;
+}
+
+.client-overlay {
+  position: absolute;
+  z-index: 30;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgb(2 6 23 / 60%);
+}
+
+.client-dialog {
+  width: 100%;
+  padding: 20px;
+  border: 1px solid var(--bd);
+  border-radius: 20px;
+  background: var(--sf);
+}
+
+.client-dialog h2 {
+  margin: 0 0 6px;
+  font-size: 18px;
+}
+
+.client-dialog p {
+  margin: 0;
+  color: var(--mu);
+}
+
+.client-dialog-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.client-toast {
+  position: absolute;
+  z-index: 40;
+  bottom: 20px;
+  left: 50%;
+  max-width: 92%;
+  padding: 10px 16px;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: var(--ok);
+  color: var(--on);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .client * {
+    scroll-behavior: auto !important;
+  }
+}

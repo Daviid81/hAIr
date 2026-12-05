@@ -1,5 +1,6 @@
 package es.hair.backend.controller;
 
+import es.hair.backend.citas.CitasException;
 import es.hair.backend.auth.exception.RepositorioException;
 import es.hair.backend.auth.exception.UsuarioDuplicadoException;
 import org.slf4j.Logger;
@@ -31,6 +32,11 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(UsuarioDuplicadoException.class)
     public ResponseEntity<Map<String, String>> usuarioDuplicado(UsuarioDuplicadoException e) {
         return respuesta(HttpStatus.CONFLICT, "Ya existe una cuenta con esos datos.");
+    }
+
+    @ExceptionHandler(CitasException.class)
+    public ResponseEntity<Map<String, String>> errorCitas(CitasException e) {
+        return respuesta(e.status(), e.getMessage());
     }
 
     @ExceptionHandler(RepositorioException.class)

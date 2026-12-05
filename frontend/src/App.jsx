@@ -10,6 +10,7 @@ import {
 } from 'firebase/auth'
 import { apiRequest } from './services/api'
 import { auth, firebaseConfigured } from './services/firebase'
+import ClientApp from './ClientApp'
 import './App.css'
 
 function firebaseErrorMessage(error) {
@@ -221,6 +222,17 @@ function App() {
       setError(message)
       showToast(message, 'bad')
     }
+  }
+
+  if (user && profile) {
+    return (
+      <ClientApp
+        authError={error}
+        onLogout={logout}
+        onThemeChange={() => setTheme((currentTheme) => currentTheme === 'dark' ? 'light' : 'dark')}
+        profile={profile}
+      />
+    )
   }
 
   const subtitle = user

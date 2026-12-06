@@ -275,7 +275,7 @@ function ClientApp({ profile, onLogout, authError, onThemeChange }) {
         {view === 'chat' && (
           <section aria-labelledby="maintenance-title" className="client-maintenance">
             <div aria-hidden="true" className="client-scissors">✂</div>
-            <h2 id="maintenance-title">Chat en mantenimiento</h2>
+            <h2 id="maintenance-title">Chat IA: En desarrollo/mantenimiento</h2>
             <p>El chat está en desarrollo. Mientras tanto, puedes consultar tus citas o reservar desde el calendario.</p>
             <button className="client-primary" onClick={() => showView('calendar')} type="button">
               Agendar cita

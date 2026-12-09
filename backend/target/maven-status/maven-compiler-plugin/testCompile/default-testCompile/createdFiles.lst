@@ -1,3 +1,5 @@
-es\hair\backend\auth\AuthServiceTest.class
 es\hair\backend\auth\security\FirebaseAuthenticationFilterTest.class
+es\hair\backend\citas\CitasServiceTest.class
 es\hair\backend\HAIrApplicationTests.class
+es\hair\backend\auth\AuthServiceTest.class
+es\hair\backend\citas\HorarioCitasTest.class

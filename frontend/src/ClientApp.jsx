@@ -21,6 +21,12 @@ const FORMATO_HORA = new Intl.DateTimeFormat('es-ES', {
   hour: '2-digit',
   minute: '2-digit',
 })
+const FORMATO_DIA_CITA = new Intl.DateTimeFormat('es-ES', {
+  timeZone: ZONA,
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+})
 
 function fechaMadrid() {
   const partes = new Intl.DateTimeFormat('en-CA', {
@@ -45,6 +51,10 @@ function formatoMes(mes) {
 
 function formatoFechaHora(value) {
   return `${FORMATO_DIA.format(new Date(value))} · ${FORMATO_HORA.format(new Date(value))}`
+}
+
+function formatoCitaConfirmada(value) {
+  return `${FORMATO_DIA_CITA.format(new Date(value))} · ${FORMATO_HORA.format(new Date(value))}`
 }
 
 function fechaAlMediodiaUtc(fecha) {
@@ -262,11 +272,6 @@ function ClientApp({ profile, onLogout, authError, onThemeChange }) {
             {view === 'history' ? 'Cita actual' : 'Historial'}
           </button>
         )}
-        {view === 'chat' && (
-          <button className="client-toolbar-button" onClick={() => showView('calendar')} type="button">
-            Agendar cita
-          </button>
-        )}
       </div>
 
       {displayError && <p className="client-error" role="alert">{displayError}</p>}
@@ -402,20 +407,19 @@ function ClientApp({ profile, onLogout, authError, onThemeChange }) {
               })}
             </div>
             <p className="client-hint">
-              Verde: hay huecos disponibles · Los fines de semana se abren según la plantilla mensual.
+              Días en verde = Días disponibles
             </p>
             {appointments.actual && (
-              <p className="client-empty">
-                Ya tienes una cita futura confirmada. Cancélala desde «Mis citas» antes de reservar otra.
-              </p>
+              <article aria-live="polite" className="client-confirmed-notice">
+                <h3>Cita confirmada: {formatoCitaConfirmada(appointments.actual.inicio)}</h3>
+                <p>Para pedir otra cita, cancela la que tienes o espera a que pase.</p>
+              </article>
             )}
             {loadingCalendar && <p className="client-empty" role="status">Consultando disponibilidad...</p>}
-            {!loadingCalendar && selectedDate && (
+            {!loadingCalendar && selectedDate && !appointments.actual && (
               <div className="client-slots">
                 <h3>{FORMATO_DIA.format(fechaAlMediodiaUtc(selectedDate))}</h3>
-                {appointments.actual ? (
-                  <p className="client-empty">Solo se permite una cita activa por cliente.</p>
-                ) : loadingAppointments ? (
+                {loadingAppointments ? (
                   <p className="client-empty" role="status">Comprobando tus citas...</p>
                 ) : loadingSlots ? (
                   <p className="client-empty" role="status">Consultando horas...</p>

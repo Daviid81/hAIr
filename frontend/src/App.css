@@ -304,6 +304,20 @@ main {
   color: var(--tx);
 }
 
+.admin-panel {
+  text-align: center;
+}
+
+.admin-panel h1 {
+  margin: 0;
+  font-size: 22px;
+}
+
+.admin-panel p {
+  margin: 0;
+  color: var(--mu);
+}
+
 @media (max-width: 360px) {
   .card {
     padding: 16px;

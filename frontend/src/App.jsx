@@ -10,6 +10,7 @@ import {
 } from 'firebase/auth'
 import { apiRequest } from './services/api'
 import { auth, firebaseConfigured } from './services/firebase'
+import BarberApp from './BarberApp'
 import ClientApp from './ClientApp'
 import './App.css'
 
@@ -227,18 +228,12 @@ function App() {
   if (user && profile) {
     if (profile.rol === 'ADMIN') {
       return (
-        <div id="app">
-          <main>
-            <section aria-labelledby="admin-title" className="card admin-panel">
-              <h1 id="admin-title">Panel de Administrador</h1>
-              <p>Interfaz en mantenimiento</p>
-              {error && <p className="err" role="alert">{error}</p>}
-              <button className="btn" disabled={busy} onClick={logout} type="button">
-                Cerrar sesión
-              </button>
-            </section>
-          </main>
-        </div>
+        <BarberApp
+          authError={error}
+          onLogout={logout}
+          onThemeChange={() => setTheme((currentTheme) => currentTheme === 'dark' ? 'light' : 'dark')}
+          profile={profile}
+        />
       )
     }
 

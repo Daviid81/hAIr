@@ -269,7 +269,7 @@ function ClientApp({ profile, onLogout, authError, onThemeChange }) {
             onClick={() => showView(view === 'history' ? 'appointments' : 'history')}
             type="button"
           >
-            {view === 'history' ? 'Cita actual' : 'Historial'}
+            {view === 'history' ? 'Cita actual' : `Ver historial (${appointments.historial.length})`}
           </button>
         )}
       </div>
@@ -325,9 +325,6 @@ function ClientApp({ profile, onLogout, authError, onThemeChange }) {
                 Agendar cita
               </button>
             )}
-            <button className="client-button" onClick={() => showView('history')} type="button">
-              Ver historial ({appointments.historial.length})
-            </button>
           </section>
         )}
 

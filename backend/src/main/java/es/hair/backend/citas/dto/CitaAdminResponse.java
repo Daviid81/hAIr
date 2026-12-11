@@ -5,8 +5,8 @@ import es.hair.backend.citas.model.EstadoCita;
 import java.time.OffsetDateTime;
 
 public record CitaAdminResponse(
-        Integer id,
-        Integer usuarioId,
+        Long id,
+        Long usuarioId,
         String nombre,
         String apellidos,
         String telefono,

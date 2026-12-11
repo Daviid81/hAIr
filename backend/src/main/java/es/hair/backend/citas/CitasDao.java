@@ -1,6 +1,7 @@
 package es.hair.backend.citas;
 
 import es.hair.backend.auth.exception.RepositorioException;
+import es.hair.backend.common.JsonSafeId;
 import org.springframework.stereotype.Repository;
 
 import java.sql.Connection;
@@ -29,7 +30,7 @@ public class CitasDao {
     public record BloqueoHorario(LocalDate fecha, LocalTime inicio, LocalTime fin) {
     }
 
-    public record CitaFila(long id, LocalDateTime inicio, LocalDateTime fin, String estado) {
+    public record CitaFila(Long id, LocalDateTime inicio, LocalDateTime fin, String estado) {
     }
 
     public Set<LocalDate> buscarDiasBloqueados(Connection connection, LocalDate desde, LocalDate hasta) {
@@ -195,7 +196,7 @@ public class CitasDao {
                 if (!keys.next()) {
                     throw new RepositorioException("La base de datos no devolvió el id de la cita");
                 }
-                return keys.getLong(1);
+                return JsonSafeId.require(keys.getLong(1));
             }
         } catch (SQLException e) {
             throw new RepositorioException("No se pudo guardar la cita", e);
@@ -248,7 +249,7 @@ public class CitasDao {
 
     private CitaFila mapearCita(ResultSet result) throws SQLException {
         return new CitaFila(
-                result.getLong("id"),
+                JsonSafeId.require(result.getLong("id")),
                 result.getObject("inicio", LocalDateTime.class),
                 result.getObject("fin", LocalDateTime.class),
                 result.getString("estado"));

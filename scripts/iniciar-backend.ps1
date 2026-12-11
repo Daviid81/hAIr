@@ -50,7 +50,7 @@ if ($envFile) {
     }
 }
 else {
-    Write-Host "No se encontró backend\.env ni .env; se usarán variables existentes y valores predeterminados." -ForegroundColor Yellow
+    Write-Host "No se encontró backend\.env ni .env; se usarán variables existentes del proceso. Configura las variables MySQL requeridas antes de iniciar." -ForegroundColor Yellow
 }
 
 # Comprobar que existe la carpeta backend.

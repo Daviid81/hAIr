@@ -2,6 +2,7 @@ package es.hair.backend.citas.dao;
 
 import es.hair.backend.citas.model.Cita;
 import es.hair.backend.citas.model.EstadoCita;
+import es.hair.backend.common.JsonSafeId;
 import org.springframework.jdbc.UncategorizedSQLException;
 import org.springframework.jdbc.datasource.DataSourceUtils;
 import org.springframework.stereotype.Repository;
@@ -108,17 +109,18 @@ public class CitaDao {
         this.dataSource = dataSource;
     }
 
-    public Integer insertar(Cita cita) {
+    public Long insertar(Cita cita) {
         Objects.requireNonNull(cita, "La cita es obligatoria");
         Objects.requireNonNull(cita.usuarioId(), "El usuario de la cita es obligatorio");
         Objects.requireNonNull(cita.inicio(), "El inicio de la cita es obligatorio");
         Objects.requireNonNull(cita.fin(), "El fin de la cita es obligatorio");
         Objects.requireNonNull(cita.estado(), "El estado de la cita es obligatorio");
+        JsonSafeId.require(cita.usuarioId());
 
         return ejecutar("Insertar cita", connection -> {
             try (PreparedStatement statement = connection.prepareStatement(
                     INSERTAR_CITA, PreparedStatement.RETURN_GENERATED_KEYS)) {
-                statement.setInt(1, cita.usuarioId());
+                statement.setLong(1, cita.usuarioId());
                 statement.setObject(2, cita.inicio());
                 statement.setObject(3, cita.fin());
                 statement.setString(4, cita.estado().name());
@@ -128,18 +130,19 @@ public class CitaDao {
                     if (!generatedKeys.next()) {
                         throw new SQLException("La inserción no devolvió el ID generado");
                     }
-                    return generatedKeys.getInt(1);
+                    return JsonSafeId.require(generatedKeys.getLong(1));
                 }
             }
         });
     }
 
-    public Optional<Cita> buscarPorId(Integer citaId) {
+    public Optional<Cita> buscarPorId(Long citaId) {
         Objects.requireNonNull(citaId, "El ID de la cita es obligatorio");
+        JsonSafeId.require(citaId);
 
         return ejecutar("Buscar cita por ID", connection -> {
             try (PreparedStatement statement = connection.prepareStatement(BUSCAR_POR_ID)) {
-                statement.setInt(1, citaId);
+                statement.setLong(1, citaId);
                 try (ResultSet resultSet = statement.executeQuery()) {
                     return resultSet.next()
                             ? Optional.of(mapearCita(resultSet))
@@ -149,12 +152,13 @@ public class CitaDao {
         });
     }
 
-    public List<Cita> buscarPorUsuario(Integer usuarioId) {
+    public List<Cita> buscarPorUsuario(Long usuarioId) {
         Objects.requireNonNull(usuarioId, "El ID del usuario es obligatorio");
+        JsonSafeId.require(usuarioId);
 
         return ejecutar("Buscar citas por usuario", connection -> {
             try (PreparedStatement statement = connection.prepareStatement(BUSCAR_POR_USUARIO)) {
-                statement.setInt(1, usuarioId);
+                statement.setLong(1, usuarioId);
                 try (ResultSet resultSet = statement.executeQuery()) {
                     return mapearCitas(resultSet);
                 }
@@ -162,10 +166,14 @@ public class CitaDao {
         });
     }
 
-    public boolean existeCitaFuturaConfirmada(Integer usuarioId, LocalDateTime desde,
-                                               Integer excluirCitaId) {
+    public boolean existeCitaFuturaConfirmada(Long usuarioId, LocalDateTime desde,
+                                               Long excluirCitaId) {
         Objects.requireNonNull(usuarioId, "El ID del usuario es obligatorio");
         Objects.requireNonNull(desde, "La fecha de referencia es obligatoria");
+        JsonSafeId.require(usuarioId);
+        if (excluirCitaId != null) {
+            JsonSafeId.require(excluirCitaId);
+        }
 
         String sql = excluirCitaId == null
                 ? EXISTE_FUTURA_CONFIRMADA
@@ -173,10 +181,10 @@ public class CitaDao {
 
         return ejecutar("Comprobar citas futuras confirmadas", connection -> {
             try (PreparedStatement statement = connection.prepareStatement(sql)) {
-                statement.setInt(1, usuarioId);
+                statement.setLong(1, usuarioId);
                 statement.setObject(2, desde);
                 if (excluirCitaId != null) {
-                    statement.setInt(3, excluirCitaId);
+                    statement.setLong(3, excluirCitaId);
                 }
                 try (ResultSet resultSet = statement.executeQuery()) {
                     return resultSet.next();
@@ -221,12 +229,13 @@ public class CitaDao {
         });
     }
 
-    public boolean cancelarConfirmadaPorId(Integer citaId) {
+    public boolean cancelarConfirmadaPorId(Long citaId) {
         Objects.requireNonNull(citaId, "El ID de la cita es obligatorio");
+        JsonSafeId.require(citaId);
 
         return ejecutar("Cancelar cita confirmada por ID", connection -> {
             try (PreparedStatement statement = connection.prepareStatement(CANCELAR_POR_ID)) {
-                statement.setInt(1, citaId);
+                statement.setLong(1, citaId);
                 return statement.executeUpdate() == 1;
             }
         });
@@ -248,8 +257,8 @@ public class CitaDao {
 
     private Cita mapearCita(ResultSet resultSet) throws SQLException {
         return new Cita(
-                resultSet.getInt("id"),
-                resultSet.getInt("usuario_id"),
+                JsonSafeId.require(resultSet.getLong("id")),
+                JsonSafeId.require(resultSet.getLong("usuario_id")),
                 resultSet.getObject("inicio", LocalDateTime.class),
                 resultSet.getObject("fin", LocalDateTime.class),
                 EstadoCita.valueOf(resultSet.getString("estado")),

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.firebase.auth.AuthErrorCode;
 import com.google.firebase.auth.FirebaseAuthException;
 import es.hair.backend.auth.AuthService;
+import es.hair.backend.auth.EstadoUsuario;
 import es.hair.backend.auth.FirebaseTokenVerifier;
 import es.hair.backend.auth.exception.RepositorioException;
 import es.hair.backend.auth.exception.UsuarioDuplicadoException;
@@ -47,6 +48,11 @@ public class FirebaseAuthenticationFilter extends OncePerRequestFilter {
             try {
                 var identity = tokenVerifier.verificar(header.substring(7).trim());
                 UsuarioAutenticado usuario = authService.autenticar(identity);
+                if (usuario.estado() == EstadoUsuario.PENDIENTE) {
+                    escribirError(response, HttpServletResponse.SC_FORBIDDEN,
+                            "El correo de Firebase debe estar verificado para acceder.");
+                    return;
+                }
                 var authentication = new UsernamePasswordAuthenticationToken(
                         usuario, null, List.of(new SimpleGrantedAuthority("ROLE_" + usuario.rol().name())));
                 SecurityContextHolder.getContext().setAuthentication(authentication);

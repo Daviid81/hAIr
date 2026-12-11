@@ -14,6 +14,6 @@ Los contratos HTTP vigentes están en [`endpoints.md`](./endpoints.md). No almac
 ## Validación y ejecución del flujo de cliente
 
 - Antes de la prueba manual, compilar el backend sin ejecutar pruebas con `.\mvnw.cmd -DskipTests compile` desde `backend`; validar el frontend desde `frontend` con `npm.cmd run lint` y `npm.cmd run build`.
-- El flujo de citas requiere las tablas `archivo_bloqueo`, `dia_bloqueado`, `cita` y `bloqueo_horario` definidas en `database/schema.sql`. El `backend/src/main/resources/schema.sql` solo inicializa `usuario`; no sustituye el esquema de negocio de citas.
+- El esquema completo de usuario, identidad Firebase, reservas de correo y citas está definido en `database/schema.sql` y se instala manualmente. Spring SQL init permanece desactivado; no mantener un DDL alternativo en `backend/src/main/resources`.
 - Mantener la lectura/escritura del flujo en `CitasDao` mediante JDBC puro y el usuario de cada operación derivado del principal autenticado de Firebase, no de parámetros enviados por el cliente.
 - No habilitar interacción con el chatbot como parte del flujo de citas; su estado sigue siendo mantenimiento.

@@ -1,3 +1,9 @@
+[CmdletBinding()]
+# Use -InstalarEsquema only for an explicit, one-time schema installation.
+param(
+    [switch]$InstalarEsquema
+)
+
 $ErrorActionPreference = "Stop"
 
 $projectRoot = Split-Path -Parent $PSScriptRoot
@@ -420,7 +426,7 @@ function Wait-TcpPort {
 function Get-DatabaseConnection {
     $url = $env:SPRING_DATASOURCE_URL
     if (-not $url) {
-        $url = "jdbc:mysql://localhost:3306/hAIr"
+        throw "SPRING_DATASOURCE_URL debe estar configurada para comprobar MySQL."
     }
 
     if ($url -notmatch '^jdbc:mysql://(?<authority>[^/?]+)(?:/(?<database>[^?]*))?') {
@@ -566,18 +572,13 @@ function Initialize-DatabaseIfNeeded {
 
     $clientPath = Find-MySqlClient
     if (-not $clientPath) {
-        $script:Status.MySQL = "Servidor disponible; cliente mysql.exe no localizado"
-        Write-Warn "El servidor responde, pero no se encontro mysql.exe; se omitio la comprobacion/importacion automatica del esquema."
-        return
+        throw "No se encontro mysql.exe; no se puede instalar database/schema.sql."
     }
 
     $username = $env:SPRING_DATASOURCE_USERNAME
-    if (-not $username) { $username = "root" }
     $password = $env:SPRING_DATASOURCE_PASSWORD
-    if ([string]::IsNullOrWhiteSpace($password)) {
-        $script:Status.MySQL = "Puerto disponible; esquema sin verificar (falta contrasena)"
-        Write-Warn "SPRING_DATASOURCE_PASSWORD esta vacia; no se consultara MySQL ni se importara database/schema.sql."
-        return
+    if ([string]::IsNullOrWhiteSpace($username) -or [string]::IsNullOrWhiteSpace($password)) {
+        throw "SPRING_DATASOURCE_USERNAME y SPRING_DATASOURCE_PASSWORD son necesarias para instalar el esquema."
     }
 
     if (-not (Test-Path -LiteralPath $schemaPath)) {
@@ -789,8 +790,8 @@ try {
         }
     }
     else {
-        $script:Status.BackendEnv = "Falta; se usaran variables del proceso/valores por defecto"
-        Write-Warn "No se encontro backend\.env ni .env en la raiz. Completa la configuracion Firebase y MySQL antes de usar la aplicacion."
+        $script:Status.BackendEnv = "Falta; se usaran variables existentes del proceso"
+        Write-Warn "No se encontro backend\.env ni .env en la raiz. Configura las variables Firebase y MySQL requeridas antes de usar la aplicacion."
     }
 
     $frontendEnvPath = Join-Path $frontendPath ".env.local"
@@ -835,12 +836,15 @@ try {
         }
     }
 
-    Ensure-Jdk21
-    Ensure-NodeLts
-
     $dbConnection = Get-DatabaseConnection
     Ensure-MySqlServer -Connection $dbConnection
-    Initialize-DatabaseIfNeeded -Connection $dbConnection
+    if ($InstalarEsquema) {
+        Initialize-DatabaseIfNeeded -Connection $dbConnection
+        return
+    }
+
+    Ensure-Jdk21
+    Ensure-NodeLts
 
     Ensure-FrontendDependencies
     Prepare-Backend

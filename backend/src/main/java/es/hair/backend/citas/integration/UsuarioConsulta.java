@@ -6,15 +6,15 @@ import java.util.Set;
 
 public interface UsuarioConsulta {
 
-    Optional<UsuarioActivoParaCita> obtenerUsuarioActivoParaCita(Integer usuarioId);
+    Optional<UsuarioActivoParaCita> obtenerUsuarioActivoParaCita(Long usuarioId);
 
-    Map<Integer, DatosClienteCita> obtenerDatosClientesPorIds(Set<Integer> usuarioIds);
+    Map<Long, DatosClienteCita> obtenerDatosClientesPorIds(Set<Long> usuarioIds);
 
-    record UsuarioActivoParaCita(Integer id) {
+    record UsuarioActivoParaCita(Long id) {
     }
 
     record DatosClienteCita(
-            Integer id,
+            Long id,
             String nombre,
             String apellidos,
             String telefono

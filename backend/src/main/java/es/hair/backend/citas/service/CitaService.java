@@ -30,7 +30,6 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
-import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
@@ -77,7 +76,7 @@ public class CitaService {
     }
 
     @Transactional
-    public CitaResponse crearParaCliente(Integer usuarioAutenticadoId, CrearCitaRequest solicitud) {
+    public CitaResponse crearParaCliente(Long usuarioAutenticadoId, CrearCitaRequest solicitud) {
         Objects.requireNonNull(usuarioAutenticadoId, "El usuario autenticado es obligatorio");
         Objects.requireNonNull(solicitud, "La solicitud de cita es obligatoria");
 
@@ -110,7 +109,7 @@ public class CitaService {
     }
 
     @Transactional(readOnly = true)
-    public List<CitaResponse> obtenerMias(Integer usuarioAutenticadoId) {
+    public List<CitaResponse> obtenerMias(Long usuarioAutenticadoId) {
         Objects.requireNonNull(usuarioAutenticadoId, "El usuario autenticado es obligatorio");
         LocalDateTime ahora = ahoraLocal();
         return citaDao.buscarPorUsuario(usuarioAutenticadoId).stream()
@@ -119,7 +118,7 @@ public class CitaService {
     }
 
     @Transactional(readOnly = true)
-    public CitaResponse obtenerPorIdParaCliente(Integer usuarioAutenticadoId, Integer citaId) {
+    public CitaResponse obtenerPorIdParaCliente(Long usuarioAutenticadoId, Long citaId) {
         Objects.requireNonNull(usuarioAutenticadoId, "El usuario autenticado es obligatorio");
         Cita cita = buscarObligatoria(citaId);
         comprobarPropiedad(cita, usuarioAutenticadoId);
@@ -130,7 +129,7 @@ public class CitaService {
     public List<CitaAdminResponse> consultarPorFecha(LocalDate fecha, EstadoCita estado) {
         Objects.requireNonNull(fecha, "La fecha es obligatoria");
         List<Cita> citas = citaDao.buscarPorFechaYEstado(fecha, estado);
-        Map<Integer, DatosClienteCita> clientes = cargarClientes(citas);
+        Map<Long, DatosClienteCita> clientes = cargarClientes(citas);
         LocalDateTime ahora = ahoraLocal();
 
         return citas.stream()
@@ -139,7 +138,7 @@ public class CitaService {
     }
 
     @Transactional
-    public CitaResponse cancelarPorCliente(Integer usuarioAutenticadoId, Integer citaId) {
+    public CitaResponse cancelarPorCliente(Long usuarioAutenticadoId, Long citaId) {
         Objects.requireNonNull(usuarioAutenticadoId, "El usuario autenticado es obligatorio");
         Cita cita = buscarObligatoria(citaId);
         comprobarPropiedad(cita, usuarioAutenticadoId);
@@ -160,7 +159,7 @@ public class CitaService {
     }
 
     @Transactional
-    public CitaResponse cancelarPorAdministrador(Integer citaId) {
+    public CitaResponse cancelarPorAdministrador(Long citaId) {
         Cita cita = buscarObligatoria(citaId);
         comprobarConfirmada(cita);
         if (!citaDao.cancelarConfirmadaPorId(citaId)) {
@@ -186,9 +185,9 @@ public class CitaService {
                 .toList();
     }
 
-    private CitaResponse crearCita(Integer usuarioId, LocalDateTime inicio) {
+    private CitaResponse crearCita(Long usuarioId, LocalDateTime inicio) {
         LocalDateTime fin = inicio.plusMinutes(DURACION_CITA_MINUTOS);
-        Integer citaId = citaDao.insertar(new Cita(
+        Long citaId = citaDao.insertar(new Cita(
                 null,
                 usuarioId,
                 inicio,
@@ -208,8 +207,8 @@ public class CitaService {
         ), ahoraLocal());
     }
 
-    private CitaAdminResponse enriquecerParaAdministrador(CitaResponse respuesta, Integer usuarioId) {
-        Map<Integer, DatosClienteCita> clientes = cargarClientesPorIds(Set.of(usuarioId));
+    private CitaAdminResponse enriquecerParaAdministrador(CitaResponse respuesta, Long usuarioId) {
+        Map<Long, DatosClienteCita> clientes = cargarClientesPorIds(Set.of(usuarioId));
         DatosClienteCita cliente = clientes.get(usuarioId);
         if (cliente == null) {
             throw new UsuarioDestinoNoValidoException(usuarioId);
@@ -228,7 +227,7 @@ public class CitaService {
 
     private CitaAdminResponse convertirParaAdministrador(
             Cita cita,
-            Map<Integer, DatosClienteCita> clientes,
+            Map<Long, DatosClienteCita> clientes,
             LocalDateTime ahora
     ) {
         DatosClienteCita cliente = clientes.get(cita.usuarioId());
@@ -248,28 +247,27 @@ public class CitaService {
         );
     }
 
-    private Map<Integer, DatosClienteCita> cargarClientes(List<Cita> citas) {
-        Set<Integer> usuarioIds = citas.stream()
+    private Map<Long, DatosClienteCita> cargarClientes(List<Cita> citas) {
+        Set<Long> usuarioIds = citas.stream()
                 .map(Cita::usuarioId)
                 .collect(Collectors.toUnmodifiableSet());
         return cargarClientesPorIds(usuarioIds);
     }
 
-    private Map<Integer, DatosClienteCita> cargarClientesPorIds(Set<Integer> usuarioIds) {
+    private Map<Long, DatosClienteCita> cargarClientesPorIds(Set<Long> usuarioIds) {
         if (usuarioIds.isEmpty()) {
             return Map.of();
         }
         return Map.copyOf(usuarios().obtenerDatosClientesPorIds(usuarioIds));
     }
 
-    private Cita buscarObligatoria(Integer citaId) {
-        Objects.requireNonNull(citaId, "El ID de la cita es obligatorio");
+    private Cita buscarObligatoria(Long citaId) {
         return citaDao.buscarPorId(citaId).orElseThrow(
                 () -> new CitaNoEncontradaException(citaId));
     }
 
-    private void validarSinOtraCitaFutura(Integer usuarioId, LocalDateTime ahora,
-                                           Integer excluirCitaId) {
+    private void validarSinOtraCitaFutura(Long usuarioId, LocalDateTime ahora,
+                                           Long excluirCitaId) {
         if (citaDao.existeCitaFuturaConfirmada(usuarioId, ahora, excluirCitaId)) {
             throw new CitaFuturaExistenteException(usuarioId);
         }
@@ -287,7 +285,7 @@ public class CitaService {
         }
     }
 
-    private void comprobarPropiedad(Cita cita, Integer usuarioAutenticadoId) {
+    private void comprobarPropiedad(Cita cita, Long usuarioAutenticadoId) {
         if (!cita.usuarioId().equals(usuarioAutenticadoId)) {
             throw new CitaAjenaException();
         }
@@ -347,8 +345,8 @@ public class CitaService {
     }
 
     public record CitaAdminCancelacion(
-            Integer citaId,
-            Integer usuarioId,
+            Long citaId,
+            Long usuarioId,
             LocalDateTime inicio,
             LocalDateTime fin
     ) {

@@ -15,7 +15,7 @@ public final class CitasDtos {
     public record ReservaRequest(@NotNull LocalDate fecha, @NotNull LocalTime hora) {
     }
 
-    public record CitaResponse(long id, OffsetDateTime inicio, OffsetDateTime fin,
+    public record CitaResponse(Long id, OffsetDateTime inicio, OffsetDateTime fin,
                                String estado, boolean cancelable, OffsetDateTime limiteCancelacion) {
     }
 

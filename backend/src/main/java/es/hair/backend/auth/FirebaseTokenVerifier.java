@@ -44,10 +44,15 @@ public class FirebaseTokenVerifier {
         Map<String, Object> claims = token.getClaims();
         Object email = claims.get("email");
         Object name = claims.get("name");
+        Object emailVerified = claims.get("email_verified");
         if (token.getUid().isBlank() || !(email instanceof String emailValue) || emailValue.isBlank()) {
             throw new IllegalArgumentException("El ID token no contiene uid y correo válidos.");
         }
-        return new FirebaseIdentity(token.getUid(), emailValue, name instanceof String value ? value : "");
+        return new FirebaseIdentity(
+                token.getUid(),
+                emailValue,
+                name instanceof String value ? value : "",
+                Boolean.TRUE.equals(emailVerified));
     }
 
     public static class FirebaseAuthNoConfiguradoException extends RuntimeException {

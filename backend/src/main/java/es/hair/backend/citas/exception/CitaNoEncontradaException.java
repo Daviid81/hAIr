@@ -2,7 +2,7 @@ package es.hair.backend.citas.exception;
 
 public class CitaNoEncontradaException extends RuntimeException {
 
-    public CitaNoEncontradaException(Integer citaId) {
+    public CitaNoEncontradaException(Long citaId) {
         super("No se encontró la cita con ID " + citaId);
     }
 }

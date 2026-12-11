@@ -5,8 +5,7 @@ import es.hair.backend.auth.exception.UsuarioDuplicadoException;
 import es.hair.backend.auth.exception.UsuarioInactivoException;
 import es.hair.backend.auth.security.UsuarioAutenticado;
 import org.springframework.stereotype.Service;
-
-import java.util.Locale;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class AuthService {
@@ -20,8 +19,10 @@ public class AuthService {
         this.usuarios = usuarios;
     }
 
+    @Transactional
     public UsuarioAutenticado autenticar(FirebaseIdentity identity) {
-        String email = normalizarEmail(identity.email());
+        String email = identity.email();
+        EstadoUsuario estadoObjetivo = identity.emailVerified() ? EstadoUsuario.ACTIVO : EstadoUsuario.PENDIENTE;
         Usuario usuario = usuarios.buscarPorFirebaseUid(identity.uid()).orElse(null);
  
         if (usuario == null) {
@@ -30,17 +31,26 @@ public class AuthService {
             }
             String[] nombre = separarNombre(identity.displayName());
             try {
-                usuario = usuarios.crearDesdeFirebase(identity.uid(), nombre[0], nombre[1], email);
+                usuario = usuarios.crearDesdeFirebase(
+                        identity.uid(), nombre[0], nombre[1], email, estadoObjetivo);
             } catch (UsuarioDuplicadoException e) {
                 usuario = usuarios.buscarPorFirebaseUid(identity.uid()).orElseThrow(() -> e);
             }
-        } else if (!usuario.email().equals(email)) {
-            usuario = usuarios.actualizarEmail(identity.uid(), email);
-        }
-        if (!usuario.activo()) {
+        } else if (usuario.estado() == EstadoUsuario.INACTIVO) {
             throw new UsuarioInactivoException();
+        } else {
+            boolean emailCambiado = !usuario.email().equals(email);
+            if (emailCambiado && usuarios.buscarPorEmail(email)
+                    .filter(otro -> !otro.firebaseUid().equals(identity.uid())).isPresent()) {
+                throw new UsuarioDuplicadoException();
+            }
+            if (emailCambiado) {
+                usuario = usuarios.actualizarIdentidad(identity.uid(), email, estadoObjetivo);
+            } else if (usuario.estado() != estadoObjetivo) {
+                usuario = usuarios.actualizarEstado(identity.uid(), estadoObjetivo);
+            }
         }
-        return new UsuarioAutenticado(usuario.id(), usuario.email(), usuario.rol());
+        return new UsuarioAutenticado(usuario.id(), usuario.email(), usuario.rol(), usuario.estado());
     }
 
     public UsuarioDto usuarioActual(UsuarioAutenticado autenticado) {
@@ -67,7 +77,4 @@ public class AuthService {
         };
     }
 
-    private String normalizarEmail(String email) {
-        return email.trim().toLowerCase(Locale.ROOT);
-    }
 }

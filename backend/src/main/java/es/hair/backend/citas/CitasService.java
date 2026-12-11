@@ -1,5 +1,6 @@
 package es.hair.backend.citas;
 
+import com.zaxxer.hikari.HikariDataSource;
 import es.hair.backend.auth.exception.RepositorioException;
 import es.hair.backend.citas.CitasDao.BloqueoHorario;
 import es.hair.backend.citas.CitasDao.CitaFila;
@@ -10,16 +11,18 @@ import es.hair.backend.citas.CitasDtos.ReservaRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.datasource.DataSourceUtils;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
-import java.time.OffsetDateTime;
 import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -34,11 +37,11 @@ public class CitasService {
     private static final Logger log = LoggerFactory.getLogger(CitasService.class);
     private static final ZoneId ZONA = ZoneId.of("Europe/Madrid");
 
-    private final DataSource dataSource;
+    private final HikariDataSource dataSource;
     private final CitasDao citas;
     private final Clock clock;
 
-    public CitasService(DataSource dataSource, CitasDao citas, Clock clock) {
+    public CitasService(HikariDataSource dataSource, CitasDao citas, Clock clock) {
         this.dataSource = dataSource;
         this.citas = citas;
         this.clock = clock;
@@ -111,6 +114,7 @@ public class CitasService {
         });
     }
 
+    @Transactional
     public CitaResponse reservar(long usuarioId, ReservaRequest request) {
         LocalDateTime inicio = request.fecha().atTime(request.hora());
         List<String> bloqueos = List.of(
@@ -135,6 +139,7 @@ public class CitasService {
         });
     }
 
+    @Transactional
     public CitaResponse cancelar(long usuarioId, long citaId) {
         return enTransaccion(List.of(), connection -> {
             CitaFila cita = citas.buscarCitaDeUsuario(connection, citaId, usuarioId)
@@ -207,44 +212,53 @@ public class CitasService {
     }
 
     private <T> T conConexion(Trabajo<T> trabajo) {
-        try (Connection connection = dataSource.getConnection()) {
+        Connection connection = DataSourceUtils.getConnection(dataSource);
+        try {
             return trabajo.ejecutar(connection);
         } catch (SQLException e) {
             throw new RepositorioException("No se pudo completar la consulta de citas", e);
+        } finally {
+            DataSourceUtils.releaseConnection(connection, dataSource);
         }
     }
 
     private <T> T enTransaccion(List<String> nombresBloqueo, Trabajo<T> trabajo) {
-        try (Connection connection = dataSource.getConnection()) {
-            connection.setAutoCommit(false);
-            List<String> bloqueosAdquiridos = new ArrayList<>();
-            try {
-                for (String nombre : nombresBloqueo.stream().sorted().toList()) {
-                    if (!citas.adquirirBloqueoReserva(connection, nombre)) {
-                        throw new CitasException(HttpStatus.CONFLICT,
-                                "Hay otra operación de reserva en curso. Inténtalo de nuevo.");
+        if (!TransactionSynchronizationManager.isActualTransactionActive()
+                || !TransactionSynchronizationManager.isSynchronizationActive()) {
+            throw new IllegalStateException("La operación de citas requiere una transacción Spring activa");
+        }
+
+        Connection connection = DataSourceUtils.getConnection(dataSource);
+        List<String> bloqueosAdquiridos = new ArrayList<>();
+        try {
+            if (!nombresBloqueo.isEmpty()) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        liberarBloqueos(connection, bloqueosAdquiridos);
                     }
-                    bloqueosAdquiridos.add(nombre);
-                }
-                T resultado = trabajo.ejecutar(connection);
-                connection.commit();
-                return resultado;
-            } catch (RuntimeException | SQLException e) {
-                try {
-                    connection.rollback();
-                } catch (SQLException rollbackError) {
-                    e.addSuppressed(rollbackError);
-                    log.error("No se pudo revertir la transacción de citas", rollbackError);
-                }
-                if (e instanceof RuntimeException runtimeException) {
-                    throw runtimeException;
-                }
-                throw new RepositorioException("No se pudo completar la operación de citas", e);
-            } finally {
-                liberarBloqueos(connection, bloqueosAdquiridos);
+
+                    @Override
+                    public void afterCompletion(int status) {
+                        if (status != STATUS_COMMITTED) {
+                            liberarBloqueos(connection, bloqueosAdquiridos);
+                        }
+                    }
+                });
             }
+
+            for (String nombre : nombresBloqueo.stream().sorted().toList()) {
+                if (!citas.adquirirBloqueoReserva(connection, nombre)) {
+                    throw new CitasException(HttpStatus.CONFLICT,
+                            "Hay otra operación de reserva en curso. Inténtalo de nuevo.");
+                }
+                bloqueosAdquiridos.add(nombre);
+            }
+            return trabajo.ejecutar(connection);
         } catch (SQLException e) {
-            throw new RepositorioException("No se pudo abrir la transacción de citas", e);
+            throw new RepositorioException("No se pudo completar la operación de citas", e);
+        } finally {
+            DataSourceUtils.releaseConnection(connection, dataSource);
         }
     }
 
@@ -259,6 +273,14 @@ public class CitasService {
                     connection.abort(Runnable::run);
                 } catch (SQLException abortError) {
                     e.addSuppressed(abortError);
+                    log.error("No se pudo abortar la conexión con un bloqueo asesorado activo", abortError);
+                }
+                try {
+                    dataSource.evictConnection(connection);
+                } catch (RuntimeException evictionError) {
+                    e.addSuppressed(evictionError);
+                    log.error("No se pudo expulsar del pool la conexión con un bloqueo asesorado activo",
+                            evictionError);
                 }
                 throw e;
             }

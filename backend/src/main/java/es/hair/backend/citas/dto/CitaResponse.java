@@ -5,7 +5,7 @@ import es.hair.backend.citas.model.EstadoCita;
 import java.time.OffsetDateTime;
 
 public record CitaResponse(
-        Integer id,
+        Long id,
         OffsetDateTime inicio,
         OffsetDateTime fin,
         EstadoCita estado,

@@ -33,8 +33,8 @@ class CitaDaoIntegrationTest {
     @Autowired
     private DataSource dataSource;
 
-    private Integer usuarioId;
-    private Integer otroUsuarioId;
+    private Long usuarioId;
+    private Long otroUsuarioId;
     private LocalDateTime horaBase;
 
     @BeforeEach
@@ -46,7 +46,7 @@ class CitaDaoIntegrationTest {
 
     @Test
     void insertaYRecuperaUnaCita() {
-        Integer citaId = insertarCita(usuarioId, horaBase, EstadoCita.CONFIRMADA);
+        Long citaId = insertarCita(usuarioId, horaBase, EstadoCita.CONFIRMADA);
 
         Cita cita = citaDao.buscarPorId(citaId).orElseThrow();
 
@@ -61,7 +61,7 @@ class CitaDaoIntegrationTest {
 
     @Test
     void filtraCitasPorUsuarioYDetectaSoloSusCitasFuturasConfirmadas() {
-        Integer propia = insertarCita(usuarioId, horaBase, EstadoCita.CONFIRMADA);
+        Long propia = insertarCita(usuarioId, horaBase, EstadoCita.CONFIRMADA);
         insertarCita(otroUsuarioId, horaBase.plusHours(1), EstadoCita.CONFIRMADA);
 
         List<Cita> citas = citaDao.buscarPorUsuario(usuarioId);
@@ -77,7 +77,7 @@ class CitaDaoIntegrationTest {
 
     @Test
     void unaCitaCanceladaNoCuentaComoCitaFuturaConfirmada() {
-        Integer citaId = insertarCita(usuarioId, horaBase, EstadoCita.CONFIRMADA);
+        Long citaId = insertarCita(usuarioId, horaBase, EstadoCita.CONFIRMADA);
         LocalDateTime referencia = horaBase.minusMinutes(1);
 
         assertTrue(citaDao.existeCitaFuturaConfirmada(usuarioId, referencia, null));
@@ -88,8 +88,8 @@ class CitaDaoIntegrationTest {
 
     @Test
     void filtraPorEstadoYFecha() {
-        Integer confirmada = insertarCita(usuarioId, horaBase, EstadoCita.CONFIRMADA);
-        Integer cancelada = insertarCita(
+        Long confirmada = insertarCita(usuarioId, horaBase, EstadoCita.CONFIRMADA);
+        Long cancelada = insertarCita(
                 usuarioId, horaBase.plusHours(1), EstadoCita.CANCELADA);
         insertarCita(usuarioId, horaBase.plusDays(1), EstadoCita.CONFIRMADA);
         LocalDate fecha = horaBase.toLocalDate();
@@ -103,7 +103,7 @@ class CitaDaoIntegrationTest {
 
     @Test
     void buscaSolapamientosConIntervalosSemiabiertosYExcluyeCanceladas() {
-        Integer solapada = insertarCita(
+        Long solapada = insertarCita(
                 usuarioId, horaBase.minusMinutes(20), EstadoCita.CONFIRMADA);
         insertarCita(usuarioId, horaBase, EstadoCita.CANCELADA);
         insertarCita(usuarioId, horaBase.plusHours(1), EstadoCita.CONFIRMADA);
@@ -118,8 +118,8 @@ class CitaDaoIntegrationTest {
 
     @Test
     void cancelaCondicionalmenteSoloUnaCitaConfirmada() {
-        Integer citaId = insertarCita(usuarioId, horaBase, EstadoCita.CONFIRMADA);
-        Integer canceladaId = insertarCita(
+        Long citaId = insertarCita(usuarioId, horaBase, EstadoCita.CONFIRMADA);
+        Long canceladaId = insertarCita(
                 usuarioId, horaBase.plusHours(1), EstadoCita.CANCELADA);
 
         assertTrue(citaDao.cancelarConfirmadaPorId(citaId));
@@ -131,13 +131,13 @@ class CitaDaoIntegrationTest {
 
     @Test
     void cancelaSoloConfirmadasSolapadasConElIntervalo() {
-        Integer solapada = insertarCita(
+        Long solapada = insertarCita(
                 usuarioId, horaBase.minusMinutes(20), EstadoCita.CONFIRMADA);
-        Integer canceladaSolapada = insertarCita(
+        Long canceladaSolapada = insertarCita(
                 usuarioId, horaBase, EstadoCita.CANCELADA);
-        Integer terminaEnElInicio = insertarCita(
+        Long terminaEnElInicio = insertarCita(
                 usuarioId, horaBase.minusMinutes(40), EstadoCita.CONFIRMADA);
-        Integer empiezaEnElFin = insertarCita(
+        Long empiezaEnElFin = insertarCita(
                 usuarioId, horaBase.plusHours(1), EstadoCita.CONFIRMADA);
 
         int afectadas = citaDao.cancelarConfirmadasSolapadasEnIntervalo(
@@ -154,7 +154,7 @@ class CitaDaoIntegrationTest {
                 citaDao.buscarPorId(empiezaEnElFin).orElseThrow().estado());
     }
 
-    private Integer insertarCita(Integer usuario, LocalDateTime inicio, EstadoCita estado) {
+    private Long insertarCita(Long usuario, LocalDateTime inicio, EstadoCita estado) {
         return citaDao.insertar(new Cita(
                 null,
                 usuario,
@@ -166,11 +166,11 @@ class CitaDaoIntegrationTest {
         ));
     }
 
-    private Integer crearUsuario() throws SQLException {
+    private Long crearUsuario() throws SQLException {
         Connection connection = DataSourceUtils.getConnection(dataSource);
         try (PreparedStatement statement = connection.prepareStatement("""
-                INSERT INTO usuario (nombre, apellidos, email, google_sub)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO usuario (nombre, apellidos, email, firebase_uid, estado)
+                VALUES (?, ?, ?, ?, 'ACTIVO')
                 """, PreparedStatement.RETURN_GENERATED_KEYS)) {
             String unique = java.util.UUID.randomUUID().toString();
             statement.setString(1, "DAO Test");
@@ -183,7 +183,7 @@ class CitaDaoIntegrationTest {
                 if (!generatedKeys.next()) {
                     throw new SQLException("La creación del usuario de prueba no devolvió ID");
                 }
-                return generatedKeys.getInt(1);
+                return generatedKeys.getLong(1);
             }
         } finally {
             DataSourceUtils.releaseConnection(connection, dataSource);

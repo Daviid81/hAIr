@@ -50,7 +50,7 @@ class CitaServiceIntegrationTest {
     @Test
     @Transactional
     void creaYCancelaCitaConDaoYMySqlRealesDentroDeLaTransaccion() throws SQLException {
-        Integer usuarioId = crearUsuario();
+        Long usuarioId = crearUsuario();
         LocalDateTime inicio = LocalDate.now().plusDays(30).atTime(10, 0);
 
         CitaResponse creada = citaService.crearParaCliente(
@@ -70,7 +70,7 @@ class CitaServiceIntegrationTest {
     @Test
     @Transactional
     void cancelacionPorBloqueoParticipaEnLaTransaccionActual() throws SQLException {
-        Integer usuarioId = crearUsuario();
+        Long usuarioId = crearUsuario();
         LocalDateTime inicio = LocalDate.now().plusDays(30).atTime(10, 0);
         CitaResponse creada = citaService.crearParaCliente(
                 usuarioId, new CrearCitaRequest(inicio.toLocalDate(), inicio.toLocalTime()));
@@ -93,11 +93,11 @@ class CitaServiceIntegrationTest {
                 () -> citaService.cancelarPorBloqueo(inicio, inicio.plusMinutes(40)));
     }
 
-    private Integer crearUsuario() throws SQLException {
+    private Long crearUsuario() throws SQLException {
         Connection connection = DataSourceUtils.getConnection(dataSource);
         try (PreparedStatement statement = connection.prepareStatement("""
-                INSERT INTO usuario (nombre, apellidos, email, google_sub)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO usuario (nombre, apellidos, email, firebase_uid, estado)
+                VALUES (?, ?, ?, ?, 'ACTIVO')
                 """, PreparedStatement.RETURN_GENERATED_KEYS)) {
             String unique = java.util.UUID.randomUUID().toString();
             statement.setString(1, "Service Test");
@@ -110,7 +110,7 @@ class CitaServiceIntegrationTest {
                 if (!generatedKeys.next()) {
                     throw new SQLException("La creación del usuario de prueba no devolvió ID");
                 }
-                return generatedKeys.getInt(1);
+                return generatedKeys.getLong(1);
             }
         } finally {
             DataSourceUtils.releaseConnection(connection, dataSource);
@@ -130,13 +130,13 @@ class CitaServiceIntegrationTest {
             return new UsuarioConsulta() {
                 @Override
                 public Optional<UsuarioActivoParaCita> obtenerUsuarioActivoParaCita(
-                        Integer usuarioId) {
+                        Long usuarioId) {
                     return Optional.of(new UsuarioActivoParaCita(usuarioId));
                 }
 
                 @Override
-                public Map<Integer, DatosClienteCita> obtenerDatosClientesPorIds(
-                        Set<Integer> usuarioIds) {
+                public Map<Long, DatosClienteCita> obtenerDatosClientesPorIds(
+                        Set<Long> usuarioIds) {
                     return usuarioIds.stream().collect(java.util.stream.Collectors.toUnmodifiableMap(
                             id -> id,
                             id -> new DatosClienteCita(id, "Service", "Test", null)));

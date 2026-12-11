@@ -55,7 +55,7 @@ class CitaServiceRollbackIntegrationTest {
         assertTrue(AopUtils.isAopProxy(citaService),
                 "La llamada debe atravesar el proxy transaccional de Spring");
 
-        Integer usuarioId = crearUsuario();
+        Long usuarioId = crearUsuario();
         LocalDate fecha = LocalDate.now(ZoneId.of("Europe/Madrid")).plusDays(30);
         LocalDateTime inicio = fecha.atTime(LocalTime.of(10, 0));
         estadoPrueba.configurar(usuarioId, inicio);
@@ -81,11 +81,11 @@ class CitaServiceRollbackIntegrationTest {
         }
     }
 
-    private Integer crearUsuario() throws SQLException {
+    private Long crearUsuario() throws SQLException {
         Connection connection = DataSourceUtils.getConnection(dataSource);
         try (PreparedStatement statement = connection.prepareStatement("""
-                INSERT INTO usuario (nombre, apellidos, email, google_sub)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO usuario (nombre, apellidos, email, firebase_uid, estado)
+                VALUES (?, ?, ?, ?, 'ACTIVO')
                 """, PreparedStatement.RETURN_GENERATED_KEYS)) {
             String unique = java.util.UUID.randomUUID().toString();
             statement.setString(1, "Rollback Test");
@@ -98,14 +98,14 @@ class CitaServiceRollbackIntegrationTest {
                 if (!generatedKeys.next()) {
                     throw new SQLException("La creación del usuario de prueba no devolvió ID");
                 }
-                return generatedKeys.getInt(1);
+                return generatedKeys.getLong(1);
             }
         } finally {
             DataSourceUtils.releaseConnection(connection, dataSource);
         }
     }
 
-    private int contarCitasEnConexionNueva(Integer usuarioId, LocalDateTime inicio)
+    private int contarCitasEnConexionNueva(Long usuarioId, LocalDateTime inicio)
             throws SQLException {
         try (Connection connection = dataSource.getConnection();
              PreparedStatement statement = connection.prepareStatement("""
@@ -113,7 +113,7 @@ class CitaServiceRollbackIntegrationTest {
                      FROM cita
                      WHERE usuario_id = ? AND inicio = ?
                      """)) {
-            statement.setInt(1, usuarioId);
+            statement.setLong(1, usuarioId);
             statement.setObject(2, inicio);
             try (ResultSet resultSet = statement.executeQuery()) {
                 if (!resultSet.next()) {
@@ -124,16 +124,16 @@ class CitaServiceRollbackIntegrationTest {
         }
     }
 
-    private void limpiarUsuarioDePrueba(Integer usuarioId) throws SQLException {
+    private void limpiarUsuarioDePrueba(Long usuarioId) throws SQLException {
         try (Connection connection = dataSource.getConnection()) {
             try (PreparedStatement borrarCitas = connection.prepareStatement(
                     "DELETE FROM cita WHERE usuario_id = ?")) {
-                borrarCitas.setInt(1, usuarioId);
+                borrarCitas.setLong(1, usuarioId);
                 borrarCitas.executeUpdate();
             }
             try (PreparedStatement borrarUsuario = connection.prepareStatement(
                     "DELETE FROM usuario WHERE id = ?")) {
-                borrarUsuario.setInt(1, usuarioId);
+                borrarUsuario.setLong(1, usuarioId);
                 borrarUsuario.executeUpdate();
             }
         }
@@ -157,14 +157,14 @@ class CitaServiceRollbackIntegrationTest {
             return new UsuarioConsulta() {
                 @Override
                 public Optional<UsuarioActivoParaCita> obtenerUsuarioActivoParaCita(
-                        Integer usuarioId) {
+                        Long usuarioId) {
                     return Optional.of(new UsuarioActivoParaCita(usuarioId));
                 }
 
                 @Override
-                public Map<Integer, DatosClienteCita> obtenerDatosClientesPorIds(
-                        Set<Integer> usuarioIds) {
-                    Integer usuarioId = estadoPrueba.usuarioId();
+                public Map<Long, DatosClienteCita> obtenerDatosClientesPorIds(
+                        Set<Long> usuarioIds) {
+                    Long usuarioId = estadoPrueba.usuarioId();
                     LocalDateTime inicio = estadoPrueba.inicio();
                     boolean detectada = citaDao.buscarPorUsuario(usuarioId).stream()
                             .anyMatch(cita -> cita.inicio().equals(inicio));
@@ -180,17 +180,17 @@ class CitaServiceRollbackIntegrationTest {
 
     static class EstadoPrueba {
 
-        private Integer usuarioId;
+        private Long usuarioId;
         private LocalDateTime inicio;
         private boolean insertDetectado;
         private boolean transaccionDetectada;
 
-        void configurar(Integer usuarioId, LocalDateTime inicio) {
+        void configurar(Long usuarioId, LocalDateTime inicio) {
             this.usuarioId = usuarioId;
             this.inicio = inicio;
         }
 
-        Integer usuarioId() {
+        Long usuarioId() {
             return usuarioId;
         }
 

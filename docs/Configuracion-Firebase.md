@@ -23,7 +23,7 @@ La clave API y el resto de la configuración web se entregan al navegador. No so
    - `APP_CORS_ALLOWED_ORIGINS`: origen donde Vite sirve el frontend (por defecto `http://localhost:5173`).
 4. El backend usa `GoogleCredentials.getApplicationDefault()` y verifica cada ID token con Firebase Admin, incluyendo su revocación. En producción, prefiere una identidad de servicio administrada por la plataforma (Application Default Credentials) en vez de distribuir un JSON. Configura allí `FIREBASE_PROJECT_ID` y los `SPRING_DATASOURCE_*` como secretos/variables del servicio.
 
-El backend crea o resuelve el usuario local al recibir una petición autorizada. Su identidad se guarda en `usuario.firebase_uid`; no almacena contraseñas ni tokens propios. Un correo ya vinculado a otro UID se rechaza, no se enlaza automáticamente.
+El backend crea o resuelve el usuario local al recibir una petición autorizada. Su identidad se guarda en `usuario.firebase_uid`; no almacena contraseñas ni tokens propios. Un correo ya vinculado a otro UID se rechaza, no se enlaza automáticamente. Las cuentas nuevas permanecen en estado `PENDIENTE` hasta que Firebase indique `email_verified=true`; no se concede acceso normal mientras sigan pendientes.
 
 ## 3. Configurar el frontend
 
@@ -34,33 +34,13 @@ El backend crea o resuelve el usuario local al recibir una petición autorizada.
 
 Firebase SDK ejecuta el registro e inicio de sesión Email/Password y el popup de Google en el navegador. El frontend nunca envía la contraseña a Spring. En cada petición protegida, `frontend/src/services/api.js` obtiene el ID token actual y lo envía en `Authorization: Bearer <idToken>`. El filtro Spring verifica el token y sincroniza el usuario en MySQL.
 
-## 4. Base de datos existente
+## 4. Instalación manual del esquema
 
-Para una instalación nueva, crea la base `hAIr` y ejecuta `database/schema.sql`. Al iniciar, Spring también crea la tabla `usuario` si no existe.
+Para una instalación nueva, ejecuta manualmente `database/schema.sql` una sola vez con una cuenta MySQL autorizada para crear la base y sus tablas. El script crea la base `hAIr`, sus tablas InnoDB y registra la versión inicial en `schema_version`. No lo ejecutes sobre una base existente ni lo vuelvas a ejecutar como mecanismo de actualización.
 
-Si tu base ya tiene `usuario` con `password_hash` o `google_sub`, haz primero una copia de seguridad. Para esa estructura antigua, migra cada cuenta creando/verificando la cuenta Firebase y comprobando su UID antes de asignarlo; no asocies cuentas basándote únicamente en que el correo coincida:
+Spring Boot tiene desactivada la inicialización SQL automática (`spring.sql.init.mode=never`): iniciar el backend no crea ni modifica tablas. Las futuras modificaciones del esquema deben prepararse como scripts SQL versionados y ejecutarse de forma manual, siguiendo el procedimiento que apruebe el equipo.
 
-El siguiente ejemplo aplica a la estructura antigua del backend que todavía no contiene `firebase_uid` y sí contiene ambas columnas de autenticación. Si tu tabla difiere, inspecciónala primero con `SHOW COLUMNS FROM usuario` y ajusta las operaciones de añadir/eliminar columnas e índices para que coincidan.
-
-```sql
-ALTER TABLE usuario ADD COLUMN firebase_uid VARCHAR(128) NULL;
-
--- Repite con cada UID verificado de Firebase y su fila de usuario correspondiente.
-UPDATE usuario
-SET firebase_uid = 'UID_FIREBASE_VERIFICADO'
-WHERE email = 'correo-verificado@example.com';
-
--- Debe devolver cero filas antes de continuar.
-SELECT id, email FROM usuario WHERE firebase_uid IS NULL;
-
-ALTER TABLE usuario
-    MODIFY firebase_uid VARCHAR(128) NOT NULL,
-    ADD CONSTRAINT uq_usuario_firebase_uid UNIQUE (firebase_uid),
-    DROP COLUMN password_hash,
-    DROP COLUMN google_sub;
-```
-
-Si tu tabla ya tiene `firebase_uid`, no vuelvas a añadir la columna ni el índice único del ejemplo. Asegúrate de que `email` también sea único y elimina solo las columnas antiguas que realmente existan. El arranque de Spring no altera columnas de una tabla que ya existe.
+La columna `usuario.firebase_uid` es única y usa comparación binaria. Los correos se comparan exactamente, sin normalización; los registros `INACTIVO` conservan el correo histórico y pueden coexistir con un registro nuevo. `reserva_correo` conserva la clave de idempotencia única por usuario y `correo_reserva_activa` vincula correo, reserva y usuario mediante claves foráneas compuestas. `ReservaCorreoDao` implementa reserva, marcado de error y liberación, pero aún no está integrado en el flujo de registro de `AuthService`; cada reserva requiere que el usuario local ya exista. El esquema también define `agenda_dia_lock` por fecha; no hay todavía un DAO de esa tabla.
 
 ## 5. Comprobación local
 
@@ -71,7 +51,7 @@ Si tu tabla ya tiene `firebase_uid`, no vuelvas a añadir la columna ni el índi
 5. Comprueba el usuario en MySQL:
 
    ```sql
-   SELECT firebase_uid, nombre, apellidos, email, rol, activo
+   SELECT firebase_uid, nombre, apellidos, email, rol, estado
    FROM hAIr.usuario
    WHERE email = 'correo-de-prueba@example.com';
    ```

@@ -7,6 +7,8 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 
@@ -39,5 +41,21 @@ class HAIrApplicationTests {
     void recursoProtegidoRequiereAutenticacion() throws Exception {
         mockMvc.perform(get("/api/auth/me"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void citasRequierenAutenticacion() throws Exception {
+        mockMvc.perform(get("/api/citas/mias"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void corsPermiteElMetodoPatchDeCancelacion() throws Exception {
+        mockMvc.perform(options("/api/citas/1/cancelacion")
+                        .header("Origin", "http://localhost:5173")
+                        .header("Access-Control-Request-Method", "PATCH"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Allow-Methods",
+                        org.hamcrest.Matchers.containsString("PATCH")));
     }
 }

@@ -3,6 +3,7 @@ package es.hair.backend.controller;
 import es.hair.backend.citas.CitasException;
 import es.hair.backend.auth.exception.RepositorioException;
 import es.hair.backend.auth.exception.UsuarioDuplicadoException;
+import es.hair.backend.auth.ReservaCorreoDao;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -32,6 +33,12 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(UsuarioDuplicadoException.class)
     public ResponseEntity<Map<String, String>> usuarioDuplicado(UsuarioDuplicadoException e) {
         return respuesta(HttpStatus.CONFLICT, "Ya existe una cuenta con esos datos.");
+    }
+
+    @ExceptionHandler(ReservaCorreoDao.ConflictoReservaCorreoException.class)
+    public ResponseEntity<Map<String, String>> conflictoReservaCorreo(
+            ReservaCorreoDao.ConflictoReservaCorreoException e) {
+        return respuesta(HttpStatus.CONFLICT, "La reserva de correo entra en conflicto con una operación anterior.");
     }
 
     @ExceptionHandler(CitasException.class)

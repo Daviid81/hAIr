@@ -6,7 +6,7 @@ Antes de ejecutar el proyecto, es necesario tener instaladas las siguientes herr
 
 | Herramienta | Versión requerida |
 |---|---|
-| Java JDK | 21 |
+| Java JDK | 21 (LTS) |
 | Node.js | Versión LTS |
 | npm | Incluido con Node.js |
 | MySQL Server | Versión compatible con el proyecto |
@@ -42,11 +42,11 @@ hAIr/
 └── docs/
 ```
 
-## 3. Configurar Java 21
+## 3. Configurar Java 25 (LTS)
 
 ### 3.1. Instalar Java
 
-Descargar e instalar el JDK 21.
+Descargar e instalar el JDK 25.
 
 Se puede comprobar la instalación ejecutando:
 
@@ -54,7 +54,7 @@ Se puede comprobar la instalación ejecutando:
 java -version
 ```
 
-Debe aparecer una versión 21 de Java.
+Debe aparecer una versión 25 de Java.
 
 ### 3.2. Configurar JAVA_HOME en Windows
 
@@ -65,7 +65,7 @@ Primero, localizar la carpeta de instalación de Java.
 Por ejemplo:
 
 ```text
-C:\Program Files\Java\jdk-21
+C:\Program Files\Java\jdk-25
 ```
 
 La ruta puede variar dependiendo de dónde se haya instalado.
@@ -82,10 +82,10 @@ La ruta puede variar dependiendo de dónde se haya instalado.
 JAVA_HOME
 ```
 
-6. Como valor, introducir la ruta de instalación del JDK 21. Por ejemplo:
+6. Como valor, introducir la ruta de instalación del JDK 25. Por ejemplo:
 
 ```text
-C:\Program Files\Java\jdk-21
+C:\Program Files\Java\jdk-25
 ```
 
 7. Aceptar los cambios.
@@ -103,7 +103,7 @@ C:\Program Files\Java\jdk-21
 También se puede configurar utilizando:
 
 ```cmd
-setx JAVA_HOME "C:\Program Files\Java\jdk-21"
+setx JAVA_HOME "C:\Program Files\Java\jdk-25"
 ```
 
 La ruta debe sustituirse por la instalación real de cada ordenador.
@@ -124,7 +124,7 @@ Después:
 java -version
 ```
 
-La primera orden debe mostrar la ruta del JDK y la segunda debe mostrar Java 21.
+La primera orden debe mostrar la ruta del JDK y la segunda debe mostrar Java 25.
 
 ## 4. Configurar Node.js y npm
 
@@ -211,7 +211,7 @@ Ejecutar:
 mvnw.cmd -version
 ```
 
-Debe aparecer la versión de Maven y Java 21.
+Debe aparecer la versión de Maven y Java 25.
 
 En PowerShell también se puede utilizar:
 
@@ -231,7 +231,7 @@ Este comando descarga las dependencias necesarias, compila el proyecto y ejecuta
 
 ### 6.3. Arrancar Spring Boot
 
-Ejecutar `iniciar-backed.bat` desde el explorador o VS Code. El script comprueba JDK 21, carga las variables de entorno e inicia Spring Boot. El comando Maven directo de abajo no carga `.env`; úsalo solo si ya exportaste las variables de entorno en esa terminal.
+Ejecutar `iniciar-backed.bat` desde el explorador o VS Code. El script comprueba JDK 25, carga las variables de entorno e inicia Spring Boot. El comando Maven directo de abajo no carga `.env`; úsalo solo si ya exportaste las variables de entorno en esa terminal.
 
 ```cmd
 mvnw.cmd spring-boot:run
@@ -293,7 +293,7 @@ No cerrar esta terminal mientras se esté utilizando el frontend.
 
 ## 8. Ejecutar la aplicación
 
-En Windows, ejecutar `iniciar-proyecto.bat` desde la raíz para comprobar el entorno y abrir backend y frontend en terminales separadas. El frontend solo se abre cuando el backend responde correctamente. Si faltan Java 21 o Node.js LTS, el lanzador intenta instalarlos con `winget`; para instalar herramientas con winget puede ser necesario aceptar una solicitud de permisos.
+En Windows, ejecutar `iniciar-proyecto.bat` desde la raíz para comprobar el entorno y abrir backend y frontend en terminales separadas. El frontend solo se abre cuando el backend responde correctamente. Si faltan Java 25 o Node.js LTS, el lanzador intenta instalarlos con `winget`; para instalar herramientas con winget puede ser necesario aceptar una solicitud de permisos.
 
 El lanzador puede crear `backend/.env` y `frontend/.env.local` copiando sus plantillas cuando no exista una configuracion equivalente. Rellena las credenciales reales de MySQL y Firebase antes de usar la aplicacion; guarda el JSON de Firebase Admin fuera del repositorio. MySQL tambien debe tener la contrasena root inicial configurada. El inicio normal del lanzador no crea la base ni importa el esquema; realiza la instalación inicial de forma manual siguiendo la sección 5.
 
@@ -313,18 +313,18 @@ El frontend realizará las peticiones HTTP necesarias al backend. Para probar re
 
 **Causa:** Java no está configurado correctamente.
 
-**Solución:** comprobar que `JAVA_HOME` apunta a la carpeta raíz del JDK 21, no a la carpeta `bin`.
+**Solución:** comprobar que `JAVA_HOME` apunta a la carpeta raíz del JDK 25, no a la carpeta `bin`.
 
 Ejemplo correcto:
 
 ```text
-C:\Program Files\Java\jdk-21
+C:\Program Files\Java\jdk-25
 ```
 
 Ejemplo incorrecto:
 
 ```text
-C:\Program Files\Java\jdk-21\bin
+C:\Program Files\Java\jdk-25\bin
 ```
 
 Después de modificar la variable, abrir una terminal nueva.
@@ -391,7 +391,7 @@ iniciar-proyecto.bat
 Para el arranque individual:
 
 ```bash
-# Backend: carga backend/.env (o .env en la raiz) y comprueba JDK 21
+# Backend: carga backend/.env (o .env en la raiz) y comprueba JDK 25
 iniciar-backend.bat
 
 # Frontend: Vite carga frontend/.env y frontend/.env.local

@@ -3,8 +3,10 @@ import {
   createUserWithEmailAndPassword,
   GoogleAuthProvider,
   onAuthStateChanged,
+  reload,
   signInWithEmailAndPassword,
   signInWithPopup,
+  sendEmailVerification,
   signOut,
   updateProfile,
 } from 'firebase/auth'
@@ -24,6 +26,12 @@ function firebaseErrorMessage(error) {
   return messages[error.code] || error.message || 'No se pudo completar la autenticación.'
 }
 
+function requiereVerificacionEmail(error, firebaseUser) {
+  return error.status === 403
+    && !firebaseUser.emailVerified
+    && error.message === 'El correo de Firebase debe estar verificado para acceder.'
+}
+
 function App() {
   const [mode, setMode] = useState('login')
   const [theme, setTheme] = useState(() => {
@@ -33,6 +41,7 @@ function App() {
   })
   const [user, setUser] = useState(null)
   const [profile, setProfile] = useState(null)
+  const [verificationPending, setVerificationPending] = useState(false)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -64,6 +73,25 @@ function App() {
     }
   }, [])
 
+  const syncAccount = useCallback(async (firebaseUser) => {
+    setUser(firebaseUser)
+    setProfile(null)
+    setVerificationPending(false)
+    try {
+      const currentProfile = await syncProfile(firebaseUser)
+      setProfile(currentProfile)
+      setError('')
+      return currentProfile
+    } catch (requestError) {
+      if (requiereVerificacionEmail(requestError, firebaseUser)) {
+        setVerificationPending(true)
+        setError('')
+        return null
+      }
+      throw requestError
+    }
+  }, [syncProfile])
+
   useEffect(() => {
     document.documentElement.dataset.theme = theme
     window.localStorage.setItem('hair-theme', theme)
@@ -79,6 +107,7 @@ function App() {
     return onAuthStateChanged(auth, async (currentUser) => {
       setUser(currentUser)
       setProfile(null)
+      setVerificationPending(false)
       if (!currentUser) {
         setLoading(false)
         return
@@ -90,16 +119,14 @@ function App() {
 
       setLoading(true)
       try {
-        const currentProfile = await syncProfile(currentUser)
-        setProfile(currentProfile)
-        setError('')
+        await syncAccount(currentUser)
       } catch (requestError) {
         setError(requestError.message)
       } finally {
         setLoading(false)
       }
     })
-  }, [syncProfile])
+  }, [syncAccount])
 
   function showToast(message, type = '') {
     window.clearTimeout(toastTimer.current)
@@ -167,8 +194,25 @@ function App() {
           profileUpdateError = firebaseErrorMessage(profileError)
         }
         await credential.user.getIdToken(true)
-        setUser(credential.user)
-        setProfile(await syncProfile(credential.user))
+        const currentProfile = await syncAccount(credential.user)
+        if (!currentProfile && !credential.user.emailVerified) {
+          let verificationError = ''
+          try {
+            await sendEmailVerification(credential.user)
+          } catch (emailError) {
+            verificationError = firebaseErrorMessage(emailError)
+          }
+          const warning = [
+            'La cuenta está creada, pero debes verificar tu correo antes de acceder.',
+            profileUpdateError && `No se pudo actualizar el nombre: ${profileUpdateError}`,
+            verificationError && `No se pudo enviar el correo de verificación: ${verificationError}`,
+          ].filter(Boolean).join(' ')
+          setError(warning)
+          showToast(verificationError
+            ? 'No se pudo enviar la verificación.'
+            : 'Revisa tu correo para verificar la cuenta.', verificationError ? 'bad' : '')
+          return
+        }
         if (profileUpdateError) {
           const warning = `La cuenta se creó y sincronizó, pero no se pudo actualizar el nombre: ${profileUpdateError}`
           setError(warning)
@@ -178,9 +222,10 @@ function App() {
         }
       } else {
         const credential = await signInWithEmailAndPassword(auth, email.trim(), password)
-        setUser(credential.user)
-        setProfile(await syncProfile(credential.user))
-        showToast('Sesión iniciada correctamente.')
+        const currentProfile = await syncAccount(credential.user)
+        showToast(currentProfile
+          ? 'Sesión iniciada correctamente.'
+          : 'Verifica tu correo para acceder.')
       }
     } catch (authError) {
       const message = firebaseErrorMessage(authError)
@@ -198,9 +243,10 @@ function App() {
     setError('')
     try {
       const credential = await signInWithPopup(auth, new GoogleAuthProvider())
-      setUser(credential.user)
-      setProfile(await syncProfile(credential.user))
-      showToast('Sesión iniciada correctamente.')
+      const currentProfile = await syncAccount(credential.user)
+      showToast(currentProfile
+        ? 'Sesión iniciada correctamente.'
+        : 'Verifica tu correo para acceder.')
     } catch (authError) {
       const message = firebaseErrorMessage(authError)
       setError(message)
@@ -216,11 +262,55 @@ function App() {
     try {
       await signOut(auth)
       setProfile(null)
+      setVerificationPending(false)
       showToast('Sesión cerrada.')
     } catch (authError) {
       const message = firebaseErrorMessage(authError)
       setError(message)
       showToast(message, 'bad')
+    }
+  }
+
+  async function reenviarVerificacion() {
+    if (!user) return
+    setBusy(true)
+    setError('')
+    try {
+      await sendEmailVerification(user)
+      const currentProfile = await syncAccount(user)
+      showToast(currentProfile
+        ? 'Correo verificado. Sesión iniciada correctamente.'
+        : 'Correo de verificación enviado.')
+    } catch (authError) {
+      const message = firebaseErrorMessage(authError)
+      setError(message)
+      showToast(message, 'bad')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function comprobarVerificacion() {
+    if (!user) return
+    setBusy(true)
+    setError('')
+    try {
+      await reload(user)
+      const refreshedUser = auth?.currentUser ?? user
+      setUser(refreshedUser)
+      if (!refreshedUser.emailVerified) {
+        setError('El correo todavía no aparece como verificado. Revisa el enlace y vuelve a intentarlo.')
+        return
+      }
+      await refreshedUser.getIdToken(true)
+      await syncAccount(refreshedUser)
+      showToast('Correo verificado. Sesión iniciada correctamente.')
+    } catch (authError) {
+      const message = firebaseErrorMessage(authError)
+      setError(message)
+      showToast(message, 'bad')
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -289,6 +379,25 @@ function App() {
             <span aria-hidden="true" className="spin" />
             <span>Comprobando sesión...</span>
           </div>
+        ) : user && verificationPending ? (
+          <section aria-labelledby="verification-title" className="card account-panel">
+            <div>
+              <p className="eyebrow">VERIFICA TU CUENTA</p>
+              <h2 id="verification-title">Revisa tu correo</h2>
+              <p className="account-email">{user.email}</p>
+              <p>Necesitas verificar el correo antes de acceder a las funciones de la aplicación.</p>
+            </div>
+            {error && <p className="err" role="alert">{error}</p>}
+            <button className="btn p" disabled={busy} onClick={reenviarVerificacion} type="button">
+              {busy ? 'Enviando...' : 'Reenviar correo de verificación'}
+            </button>
+            <button className="btn" disabled={busy} onClick={comprobarVerificacion} type="button">
+              Ya he verificado mi correo
+            </button>
+            <button className="btn" disabled={busy} onClick={logout} type="button">
+              Cerrar sesión
+            </button>
+          </section>
         ) : user && profile ? (
           <section aria-labelledby="account-title" className="card account-panel">
             <div>

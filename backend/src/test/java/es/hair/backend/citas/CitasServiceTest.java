@@ -59,9 +59,7 @@ class CitasServiceTest {
     private TransactionTemplate transactionTemplate;
 
     @BeforeEach
-    void setUp() throws Exception {
-        when(dataSource.getConnection()).thenReturn(connection);
-        when(connection.getAutoCommit()).thenReturn(true);
+    void setUp() {
         transactionTemplate = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
         service = new CitasService(
                 dataSource,
@@ -71,6 +69,7 @@ class CitasServiceTest {
 
     @Test
     void finDeSemanaSinPlantillaMensualSeMantieneCerrado() {
+        prepararConexion();
         when(citasDao.buscarDiasBloqueados(connection, DOMINGO, DOMINGO)).thenReturn(Set.of());
         when(citasDao.existeArchivoBloqueo(connection, YearMonth.from(DOMINGO))).thenReturn(false);
 
@@ -81,6 +80,7 @@ class CitasServiceTest {
 
     @Test
     void diaBloqueadoSeCierraAntesDeComprobarLaPlantilla() {
+        prepararConexion();
         when(citasDao.buscarDiasBloqueados(connection, DOMINGO, DOMINGO)).thenReturn(Set.of(DOMINGO));
 
         assertEquals(List.of(), service.huecosDisponibles(DOMINGO));
@@ -89,6 +89,7 @@ class CitasServiceTest {
 
     @Test
     void finDeSemanaConPlantillaSeAbreSiHayHuecos() {
+        prepararConexion();
         when(citasDao.buscarDiasBloqueados(connection, DOMINGO, DOMINGO)).thenReturn(Set.of());
         when(citasDao.existeArchivoBloqueo(connection, YearMonth.from(DOMINGO))).thenReturn(true);
         when(citasDao.buscarBloqueosHorario(connection, DOMINGO, DOMINGO)).thenReturn(Map.of());
@@ -100,6 +101,7 @@ class CitasServiceTest {
 
     @Test
     void reservaRevalidaDisponibilidadYGuardaUnaCitaConfirmada() throws Exception {
+        prepararTransaccion();
         when(citasDao.adquirirBloqueoReserva(eq(connection), anyString())).thenReturn(true);
         when(citasDao.existeCitaFuturaConfirmada(eq(connection), eq(7L), org.mockito.ArgumentMatchers.any()))
                 .thenReturn(false);
@@ -124,6 +126,7 @@ class CitasServiceTest {
 
     @Test
     void impideSegundaCitaFuturaDelMismoCliente() throws Exception {
+        prepararTransaccion();
         when(citasDao.adquirirBloqueoReserva(eq(connection), anyString())).thenReturn(true);
         when(citasDao.existeCitaFuturaConfirmada(eq(connection), eq(7L), org.mockito.ArgumentMatchers.any()))
                 .thenReturn(true);
@@ -144,6 +147,7 @@ class CitasServiceTest {
 
     @Test
     void fallaAlLiberarTrasCommitYExpulsaLaConexionAunqueFalleAbort() throws Exception {
+        prepararTransaccion();
         prepararReservaValida();
         doThrow(new RepositorioException("No se pudo liberar el bloqueo"))
                 .when(citasDao).liberarBloqueoReserva(eq(connection), anyString());
@@ -163,6 +167,7 @@ class CitasServiceTest {
 
     @Test
     void cancelacionMarcaLaCitaComoCanceladaSinBorrarla() throws Exception {
+        prepararTransaccion();
         LocalDate fecha = LocalDate.of(2026, 12, 10);
         CitaFila fila = new CitaFila(31L, fecha.atTime(10, 0), fecha.atTime(10, 40), "CONFIRMADA");
         when(citasDao.buscarCitaDeUsuario(connection, 31, 7)).thenReturn(Optional.of(fila));
@@ -177,6 +182,7 @@ class CitasServiceTest {
 
     @Test
     void rechazaLaCancelacionDespuesDelLimiteDeLas2359DelPenultimoDia() throws Exception {
+        prepararTransaccion();
         LocalDate fecha = LocalDate.of(2026, 12, 7);
         CitaFila fila = new CitaFila(31L, fecha.atTime(10, 0), fecha.atTime(10, 40), "CONFIRMADA");
         when(citasDao.buscarCitaDeUsuario(connection, 31, 7)).thenReturn(Optional.of(fila));
@@ -195,6 +201,23 @@ class CitasServiceTest {
 
     private <T> T enTransaccion(Supplier<T> operacion) {
         return transactionTemplate.execute(status -> operacion.get());
+    }
+
+    private void prepararConexion() {
+        try {
+            when(dataSource.getConnection()).thenReturn(connection);
+        } catch (SQLException e) {
+            throw new AssertionError("No se pudo configurar la conexión de prueba", e);
+        }
+    }
+
+    private void prepararTransaccion() {
+        prepararConexion();
+        try {
+            when(connection.getAutoCommit()).thenReturn(true);
+        } catch (SQLException e) {
+            throw new AssertionError("No se pudo configurar la transacción de prueba", e);
+        }
     }
 
     private void prepararReservaValida() throws Exception {

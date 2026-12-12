@@ -142,7 +142,7 @@ function Get-NativeOutput {
     }
 }
 
-function Find-Jdk21 {
+function Find-Jdk25 {
     $candidates = New-Object "System.Collections.Generic.List[string]"
     $addCandidate = {
         param([string]$Candidate)
@@ -208,7 +208,7 @@ function Find-Jdk21 {
         try {
             $javaVersion = Get-NativeOutput -Executable $javaPath -Arguments @("-version")
             $javacVersion = Get-NativeOutput -Executable $javacPath -Arguments @("-version")
-            if ($javaVersion -match 'version "21(?:\.|")' -and $javacVersion -match 'javac 21(?:\.|$)') {
+            if ($javaVersion -match 'version "25(?:\.|")' -and $javacVersion -match 'javac 25(?:\.|$)') {
                 return [pscustomobject]@{
                     Home = $candidate
                     JavaPath = $javaPath
@@ -226,40 +226,40 @@ function Find-Jdk21 {
     return $null
 }
 
-function Ensure-Jdk21 {
-    $jdk = Find-Jdk21
+function Ensure-Jdk25 {
+    $jdk = Find-Jdk25
     if (-not $jdk) {
         if (-not $script:WingetAvailable) {
-            throw "No se encontro JDK 21 y winget no esta disponible para instalarlo."
+            throw "No se encontro JDK 25 y winget no esta disponible para instalarlo."
         }
 
-        Write-Warn "No se encontro JDK 21. Instalando Eclipse Temurin 21 con winget..."
-        & $script:WingetPath install -e --id EclipseAdoptium.Temurin.21.JDK --accept-package-agreements --accept-source-agreements --silent --disable-interactivity
+        Write-Warn "No se encontro JDK 25. Instalando Eclipse Temurin 25 con winget..."
+        & $script:WingetPath install -e --id EclipseAdoptium.Temurin.25.JDK --accept-package-agreements --accept-source-agreements --silent --disable-interactivity
         $wingetExitCode = $LASTEXITCODE
         Refresh-ProcessEnvironment
-        $jdk = Find-Jdk21
+        $jdk = Find-Jdk25
         if (-not $jdk) {
             if ($wingetExitCode -ne 0) {
-                throw "winget devolvio el codigo $wingetExitCode y no se encontro un JDK 21 utilizable. Comprueba JAVA_HOME y las instalaciones bajo .jdks."
+                throw "winget devolvio el codigo $wingetExitCode y no se encontro un JDK 25 utilizable. Comprueba JAVA_HOME y las instalaciones bajo .jdks."
             }
-            throw "winget termino, pero no se pudo localizar un JDK 21 utilizable."
+            throw "winget termino, pero no se pudo localizar un JDK 25 utilizable."
         }
     }
 
     if (-not $jdk) {
-        throw "La instalacion termino, pero no se pudo verificar Java y javac 21."
+        throw "La instalacion termino, pero no se pudo verificar Java y javac 25."
     }
 
     $env:JAVA_HOME = $jdk.Home
     $env:Path = "$($jdk.Home)\bin;$env:Path"
     $verifiedJava = Get-NativeOutput -Executable (Join-Path $env:JAVA_HOME "bin\java.exe") -Arguments @("-version")
     $verifiedJavac = Get-NativeOutput -Executable (Join-Path $env:JAVA_HOME "bin\javac.exe") -Arguments @("-version")
-    if ($verifiedJava -notmatch 'version "21(?:\.|")' -or $verifiedJavac -notmatch 'javac 21(?:\.|$)') {
-        throw "Java 21 o javac 21 no supero la verificacion final."
+    if ($verifiedJava -notmatch 'version "25(?:\.|")' -or $verifiedJavac -notmatch 'javac 25(?:\.|$)') {
+        throw "Java 25 o javac 25 no supero la verificacion final."
     }
 
-    $script:Status.Java = "Java 21 y javac 21 verificados"
-    Write-Ok "Java 21 listo: $env:JAVA_HOME"
+    $script:Status.Java = "Java 25 y javac 25 verificados"
+    Write-Ok "Java 25 listo: $env:JAVA_HOME"
 }
 
 function Find-NodeTools {
@@ -843,7 +843,7 @@ try {
         return
     }
 
-    Ensure-Jdk21
+    Ensure-Jdk25
     Ensure-NodeLts
 
     Ensure-FrontendDependencies

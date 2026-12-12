@@ -4,9 +4,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
@@ -16,10 +13,7 @@ import java.util.Map;
 
 /** Lista cerrada de herramientas disponibles para la IA. */
 @Component
-@Profile("ia-stub")
 public class ToolRegistry {
-
-    private static final Logger log = LoggerFactory.getLogger(ToolRegistry.class);
 
     private final Map<String, AiTool> porNombre = new LinkedHashMap<>();
     private final ObjectMapper mapper;
@@ -46,11 +40,6 @@ public class ToolRegistry {
         if (tool == null) {
             return mapper.createObjectNode().put("error", "herramienta_desconocida");
         }
-        try {
-            return tool.execute(args, ctx);
-        } catch (RuntimeException e) {
-            log.error("Fallo en la herramienta {}", nombre, e);
-            return mapper.createObjectNode().put("error", "fallo_interno");
-        }
+        return tool.execute(args, ctx);
     }
 }

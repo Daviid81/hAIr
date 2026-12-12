@@ -58,6 +58,24 @@ Devuelve la próxima cita futura `CONFIRMADA` en `actual` y las citas pasadas o 
 
 `actual` puede ser `null`. Los timestamps incluyen el offset de Madrid aplicable a esa fecha.
 
+## Chat de IA
+
+### `POST /api/chat/mensajes`
+
+Requiere el mismo token de Firebase del cliente. El backend usa el usuario autenticado para consultar su próxima cita y su historial; no acepta un ID de usuario en el mensaje. La conversación admite hasta los 10 mensajes más recientes, con un máximo de 1000 caracteres por mensaje:
+
+```json
+{
+  "mensajes": [
+    {"rol":"USER","texto":"¿Cuándo es mi próxima cita?"},
+    {"rol":"ASSISTANT","texto":"Voy a comprobarlo."},
+    {"rol":"USER","texto":"¿Y se puede cancelar?"}
+  ]
+}
+```
+
+La respuesta contiene `respuesta`, `huecos` y `confirmacionPendiente`. Si la IA propone reservar o cancelar, el frontend muestra una tarjeta de confirmación; solo tras aceptarla ejecuta `POST /api/citas` o `PATCH /api/citas/{id}/cancelacion`. El backend vuelve a validar disponibilidad, propiedad y plazo antes de aplicar el cambio. Para habilitar Gemini, configura `GEMINI_API_KEY` en el entorno del backend; `GEMINI_TIMEOUT_SECONDS` ajusta el máximo de espera por llamada y por defecto es 90 segundos. Sin la clave, la API responde `503`.
+
 ### `POST /api/citas`
 
 Solicita un hueco; el backend vuelve a comprobar disponibilidad dentro de una transacción:

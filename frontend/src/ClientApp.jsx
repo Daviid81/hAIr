@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   cancelarCita,
   consultarDiasDisponibles,
@@ -6,6 +6,7 @@ import {
   consultarMisCitas,
   reservarCita,
 } from './services/citas'
+import { enviarMensajeChat } from './services/chat'
 import './ClientApp.css'
 
 const ZONA = 'Europe/Madrid'
@@ -67,6 +68,17 @@ function iniciales(profile) {
 
 function ClientApp({ profile, onLogout, authError, onThemeChange }) {
   const [view, setView] = useState('chat')
+  const [chatMessages, setChatMessages] = useState([
+    {
+      id: 'welcome',
+      rol: 'ASSISTANT',
+      texto: '¡Hola! Puedo consultar tus citas y la disponibilidad de la barbería. ¿Qué necesitas saber?',
+    },
+  ])
+  const [chatDraft, setChatDraft] = useState('')
+  const [chatSending, setChatSending] = useState(false)
+  const [chatActionMessageId, setChatActionMessageId] = useState(null)
+  const [chatError, setChatError] = useState('')
   const [menuOpen, setMenuOpen] = useState(false)
   const [month, setMonth] = useState(mesMadrid)
   const [selectedDate, setSelectedDate] = useState('')
@@ -81,6 +93,7 @@ function ClientApp({ profile, onLogout, authError, onThemeChange }) {
   const [toast, setToast] = useState('')
   const [modal, setModal] = useState(null)
   const [submitting, setSubmitting] = useState(false)
+  const chatEndRef = useRef(null)
 
   const today = fechaMadrid()
   const displayError = error || authError
@@ -128,6 +141,10 @@ function ClientApp({ profile, onLogout, authError, onThemeChange }) {
     const timer = window.setTimeout(() => setToast(''), 2600)
     return () => window.clearTimeout(timer)
   }, [toast])
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+  }, [chatMessages, chatSending])
 
   useEffect(() => {
     if (view !== 'calendar') return undefined
@@ -183,6 +200,91 @@ function ClientApp({ profile, onLogout, authError, onThemeChange }) {
     setSelectedDate('')
     setSlots([])
     setLoadingCalendar(true)
+  }
+
+  async function sendChatMessage(event) {
+    event.preventDefault()
+    const texto = chatDraft.trim()
+    if (!texto || chatSending) return
+
+    const mensajeUsuario = { id: `${Date.now()}-user`, rol: 'USER', texto }
+    const conversacion = [...chatMessages, mensajeUsuario]
+    setChatMessages(conversacion)
+    setChatDraft('')
+    setChatError('')
+    setChatSending(true)
+
+    try {
+      const resultado = await enviarMensajeChat(
+        conversacion.slice(-10).map(({ rol, texto: contenido }) => ({ rol, texto: contenido })),
+      )
+      setChatMessages((mensajes) => [
+        ...mensajes,
+        {
+          id: `${Date.now()}-assistant`,
+          rol: 'ASSISTANT',
+          texto: resultado.respuesta,
+          confirmacion: resultado.confirmacionPendiente,
+        },
+      ])
+    } catch (requestError) {
+      setChatMessages((mensajes) => mensajes.filter((mensaje) => mensaje.id !== mensajeUsuario.id))
+      setChatDraft(texto)
+      setChatError(requestError.message)
+    } finally {
+      setChatSending(false)
+    }
+  }
+
+  async function confirmarAccionChat(messageId, confirmacion) {
+    if (chatActionMessageId) return
+    setChatActionMessageId(messageId)
+    setChatError('')
+
+    try {
+      if (confirmacion.tipo === 'RESERVA') {
+        const [fecha, hora] = confirmacion.id.split('T')
+        if (!fecha || !hora) throw new Error('La propuesta de reserva no es válida.')
+        await reservarCita(fecha, hora)
+      } else if (confirmacion.tipo === 'CANCELACION') {
+        await cancelarCita(confirmacion.id)
+      } else {
+        throw new Error('No se reconoce la acción propuesta.')
+      }
+
+      const resultado = confirmacion.tipo === 'RESERVA'
+        ? 'La cita se ha reservado correctamente.'
+        : 'La cita se ha cancelado correctamente.'
+      setChatMessages((mensajes) => mensajes.map((mensaje) => (
+        mensaje.id === messageId
+          ? {
+            ...mensaje,
+            confirmacion: null,
+            texto: `${mensaje.texto}\n\n${resultado}`,
+          }
+          : mensaje
+      )))
+      setToast(resultado)
+      setCalendarRevision((revision) => revision + 1)
+      setLoadingAppointments(true)
+      await loadAppointments()
+    } catch (requestError) {
+      setChatError(requestError.message)
+    } finally {
+      setChatActionMessageId(null)
+    }
+  }
+
+  function rechazarAccionChat(messageId) {
+    setChatMessages((mensajes) => mensajes.map((mensaje) => (
+      mensaje.id === messageId
+        ? {
+          ...mensaje,
+          confirmacion: null,
+          texto: `${mensaje.texto}\n\nDe acuerdo, no he realizado ningún cambio.`,
+        }
+        : mensaje
+    )))
   }
 
   async function confirmAction() {
@@ -278,10 +380,72 @@ function ClientApp({ profile, onLogout, authError, onThemeChange }) {
 
       <main className="client-content">
         {view === 'chat' && (
-          <section aria-labelledby="maintenance-title" className="client-maintenance">
-            <div aria-hidden="true" className="client-scissors">✂</div>
-            <h2 id="maintenance-title">Chat IA: En desarrollo/mantenimiento</h2>
-            <p>El chat está en desarrollo. Para reservar una cita, abre tu perfil y selecciona «Agendar cita».</p>
+          <section aria-labelledby="chat-title" className="client-chat">
+            <div className="client-chat-heading">
+              <h2 id="chat-title">Asistente de hAIr</h2>
+              <p>Pregúntame por tus citas o por los horarios disponibles.</p>
+            </div>
+            <div aria-label="Conversación" aria-live="polite" className="client-chat-messages" role="log">
+              {chatMessages.map((message) => (
+                <div
+                  className={`client-chat-entry ${message.rol === 'USER' ? 'is-user' : 'is-assistant'}`}
+                  key={message.id}
+                >
+                  <p className={`client-chat-message ${message.rol === 'USER' ? 'is-user' : 'is-assistant'}`}>
+                    {message.texto}
+                  </p>
+                  {message.confirmacion && (
+                    <div aria-label="Confirmación de acción" className="client-chat-confirmation">
+                      <p>{message.confirmacion.resumen}</p>
+                      <div className="client-chat-confirm-actions">
+                        <button
+                          className="client-primary"
+                          disabled={chatActionMessageId !== null}
+                          onClick={() => confirmarAccionChat(message.id, message.confirmacion)}
+                          type="button"
+                        >
+                          {chatActionMessageId === message.id
+                            ? 'Procesando...'
+                            : message.confirmacion.tipo === 'RESERVA'
+                              ? 'Confirmar reserva'
+                              : 'Confirmar cancelación'}
+                        </button>
+                        <button
+                          className="client-button"
+                          disabled={chatActionMessageId !== null}
+                          onClick={() => rechazarAccionChat(message.id)}
+                          type="button"
+                        >
+                          No hacer cambios
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ))}
+              {chatSending && <p className="client-chat-typing" role="status">Consultando tus datos...</p>}
+              <div ref={chatEndRef} />
+            </div>
+            <form className="client-chat-form" onSubmit={sendChatMessage}>
+              <input
+                aria-label="Escribe tu pregunta"
+                autoComplete="off"
+                disabled={chatSending}
+                maxLength={1000}
+                onChange={(event) => setChatDraft(event.target.value)}
+                placeholder="Escribe tu pregunta..."
+                value={chatDraft}
+              />
+              <button
+                aria-label="Enviar mensaje"
+                className="client-chat-send"
+                disabled={chatSending || !chatDraft.trim()}
+                type="submit"
+              >
+                ➤
+              </button>
+            </form>
+            {chatError && <p className="client-chat-error" role="alert">{chatError}</p>}
           </section>
         )}
 

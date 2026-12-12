@@ -15,7 +15,7 @@ import java.util.List;
 public class StubCitas implements CitasPort {
 
     @Override
-    public List<CitaResumen> citasProximas(long usuarioId) {
+    public List<CitaResumen> citasDelUsuario(long usuarioId) {
         LocalDateTime inicio = LocalDate.now().plusDays(6).atTime(10, 40);
         LocalDateTime limite = inicio.toLocalDate().minusDays(2).atTime(23, 59);
         return List.of(new CitaResumen(1L, inicio, "CONFIRMADA", LocalDateTime.now().isBefore(limite), limite));

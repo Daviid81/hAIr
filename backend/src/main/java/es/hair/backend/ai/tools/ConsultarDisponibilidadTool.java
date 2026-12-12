@@ -7,7 +7,6 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import es.hair.backend.ai.AiTool;
 import es.hair.backend.ai.ToolContext;
 import es.hair.backend.ai.port.DisponibilidadPort;
-import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
@@ -17,7 +16,6 @@ import java.time.format.DateTimeParseException;
 import java.util.List;
 
 @Component
-@Profile("ia-stub")
 public class ConsultarDisponibilidadTool implements AiTool {
 
     private static final LocalTime MEDIODIA = LocalTime.of(14, 0);

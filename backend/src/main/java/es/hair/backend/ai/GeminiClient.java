@@ -7,7 +7,6 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
@@ -19,7 +18,6 @@ import java.time.Duration;
 
 /** Cliente REST de Gemini. La clave solo se lee de la configuración externa (variable de entorno). */
 @Component
-@Profile("ia-stub")
 public class GeminiClient {
 
     private static final Logger log = LoggerFactory.getLogger(GeminiClient.class);
@@ -35,7 +33,7 @@ public class GeminiClient {
                         @Value("${gemini.api-key}") String apiKey,
                         @Value("${gemini.model}") String model,
                         @Value("${gemini.base-url}") String baseUrl,
-                        @Value("${gemini.timeout-seconds:30}") int timeoutSeconds) {
+                        @Value("${gemini.timeout-seconds:90}") int timeoutSeconds) {
         this.mapper = mapper;
         this.apiKey = apiKey;
         this.model = model;
@@ -45,6 +43,10 @@ public class GeminiClient {
 
     /** Devuelve el nodo "content" de la primera respuesta del modelo, tal cual lo envía Gemini. */
     public JsonNode generate(String system, ArrayNode contents, ArrayNode declarations) {
+        if (apiKey.isBlank()) {
+            throw new AiUnavailableException("El asistente no está configurado.", 60);
+        }
+
         ObjectNode body = mapper.createObjectNode();
         body.putObject("systemInstruction").putArray("parts").addObject().put("text", system);
         body.set("contents", contents);

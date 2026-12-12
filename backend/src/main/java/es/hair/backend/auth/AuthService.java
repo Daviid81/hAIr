@@ -1,6 +1,7 @@
 package es.hair.backend.auth;
 
 import es.hair.backend.auth.dto.UsuarioDto;
+import es.hair.backend.auth.dto.ActualizarPerfilRequest;
 import es.hair.backend.auth.exception.RepositorioException;
 import es.hair.backend.auth.exception.ReservaCorreoExpiradaException;
 import es.hair.backend.auth.exception.UsuarioDuplicadoException;
@@ -12,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -75,7 +77,7 @@ public class AuthService {
         }
         sincronizarReservaCorreo(usuario, identity, usuarioNuevo || correoCambiado);
         return new UsuarioAutenticado(
-                usuario.id(), usuario.email(), rolEfectivo(identity.uid()), usuario.estado());
+                usuario.id(), usuario.email(), rolEfectivo(identity.uid(), usuario.rol()), usuario.estado());
     }
 
     private void sincronizarReservaCorreo(
@@ -133,8 +135,30 @@ public class AuthService {
                 autenticado.rol());
     }
 
-    private Rol rolEfectivo(String firebaseUid) {
-        return !adminFirebaseUid.isBlank() && adminFirebaseUid.equals(firebaseUid)
+    @Transactional
+    public UsuarioDto actualizarPerfil(UsuarioAutenticado autenticado, ActualizarPerfilRequest solicitud) {
+        Objects.requireNonNull(autenticado, "El usuario autenticado es obligatorio");
+        Objects.requireNonNull(solicitud, "Los datos del perfil son obligatorios");
+        Usuario usuario = usuarios.actualizarPerfil(
+                autenticado.id(),
+                solicitud.nombre(),
+                solicitud.apellidos(),
+                solicitud.telefono());
+        return UsuarioDto.desde(new Usuario(
+                usuario.id(),
+                usuario.firebaseUid(),
+                usuario.nombre(),
+                usuario.apellidos(),
+                usuario.email(),
+                usuario.telefono(),
+                rolEfectivo(usuario.firebaseUid(), usuario.rol()),
+                usuario.estado(),
+                usuario.createdAt()));
+    }
+
+    private Rol rolEfectivo(String firebaseUid, Rol rolPersistido) {
+        return rolPersistido == Rol.ADMIN
+                || (!adminFirebaseUid.isBlank() && adminFirebaseUid.equals(firebaseUid))
                 ? Rol.ADMIN
                 : Rol.CLIENTE;
     }

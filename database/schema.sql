@@ -1,4 +1,4 @@
--- hAIr initial schema, version 1. Apply manually to a new MySQL 8 database.
+-- hAIr complete schema. Apply only to a new MySQL 8 database.
 CREATE DATABASE IF NOT EXISTS hAIr
     CHARACTER SET utf8mb4
     COLLATE utf8mb4_0900_bin;
@@ -37,6 +37,30 @@ CREATE TABLE usuario (
     CONSTRAINT uq_usuario_email_no_inactivo UNIQUE (email_no_inactivo),
     CONSTRAINT chk_usuario_email_no_vacio CHECK (CHAR_LENGTH(email) BETWEEN 1 AND 254),
     INDEX idx_usuario_estado (estado)
+) ENGINE=InnoDB
+  DEFAULT CHARACTER SET utf8mb4
+  COLLATE utf8mb4_0900_bin;
+
+CREATE TABLE usuario_eliminacion_pendiente (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    usuario_id BIGINT NOT NULL,
+    firebase_uid VARCHAR(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin NULL,
+    estado ENUM('PENDIENTE', 'EN_PROCESO', 'COMPLETADA') NOT NULL DEFAULT 'PENDIENTE',
+    intentos INT UNSIGNED NOT NULL DEFAULT 0,
+    proximo_intento_en DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    lease_token CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NULL,
+    lease_hasta DATETIME NULL,
+    ultimo_error VARCHAR(1000) NULL,
+    solicitada_en DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    completada_en DATETIME NULL,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_usuario_eliminacion_pendiente_usuario (usuario_id),
+    INDEX idx_usuario_eliminacion_pendiente_proceso
+        (estado, proximo_intento_en, lease_hasta, id),
+    CONSTRAINT fk_usuario_eliminacion_pendiente_usuario
+        FOREIGN KEY (usuario_id) REFERENCES usuario(id)
+        ON DELETE RESTRICT
 ) ENGINE=InnoDB
   DEFAULT CHARACTER SET utf8mb4
   COLLATE utf8mb4_0900_bin;
@@ -156,34 +180,11 @@ CREATE TABLE bloqueo_horario (
     CONSTRAINT chk_bloqueo_horario CHECK (hora_fin > hora_inicio)
 ) ENGINE=InnoDB;
 
-CREATE TABLE confirmacion_pendiente (
-    id CHAR(36) NOT NULL,
-    usuario_id BIGINT NOT NULL,
-    tipo ENUM('RESERVA', 'CANCELACION') NOT NULL,
-    payload_json JSON NOT NULL,
-    expira_en DATETIME NOT NULL,
-    usada BOOLEAN NOT NULL DEFAULT FALSE,
-    PRIMARY KEY (id),
-    INDEX idx_confirmacion_expira (expira_en),
-    INDEX idx_confirmacion_usuario (usuario_id),
-    CONSTRAINT fk_confirmacion_usuario
-        FOREIGN KEY (usuario_id) REFERENCES usuario(id)
-        ON DELETE RESTRICT
-) ENGINE=InnoDB;
-
-CREATE TABLE estadistica_citas (
-    id_estadistica BIGINT NOT NULL AUTO_INCREMENT,
-    fecha_inicio DATE NOT NULL,
-    fecha_fin DATE NOT NULL,
-    total_clientes INT NOT NULL DEFAULT 0,
-    nuevos_usuarios INT NOT NULL DEFAULT 0,
-    dinero_ganado DECIMAL(10,2) NOT NULL DEFAULT 0.00,
-    hora_mas_citas VARCHAR(20) NULL,
-    dia_mas_citas VARCHAR(15) NULL,
-    PRIMARY KEY (id_estadistica),
-    UNIQUE KEY uq_estadistica_fechas (fecha_inicio, fecha_fin),
-    CONSTRAINT chk_estadistica_fechas CHECK (fecha_fin >= fecha_inicio)
-) ENGINE=InnoDB;
-
 INSERT INTO schema_version (version, description)
 VALUES (1, 'Initial hAIr schema with Firebase identity and email reservations');
+
+INSERT INTO schema_version (version, description)
+VALUES (2, 'Durable Firebase account deletion outbox with retry leases');
+
+INSERT INTO schema_version (version, description)
+VALUES (3, 'Remove unused confirmation and statistics tables');

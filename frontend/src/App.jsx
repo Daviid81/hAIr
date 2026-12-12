@@ -33,6 +33,113 @@ function requiereVerificacionEmail(error, firebaseUser) {
     && error.message === 'El correo de Firebase debe estar verificado para acceder.'
 }
 
+function nombreSugerido(displayName) {
+  const partes = (displayName || '').trim().split(/\s+/).filter(Boolean)
+  return {
+    nombre: partes.shift() || '',
+    apellidos: partes.join(' '),
+  }
+}
+
+function VerificarPerfil({
+  profile,
+  user,
+  busy,
+  error,
+  theme,
+  onSave,
+  onLogout,
+  onThemeChange,
+}) {
+  const sugerido = nombreSugerido(user.displayName)
+  const [nombre, setNombre] = useState(() => (
+    profile.nombre === 'Usuario' ? sugerido.nombre : profile.nombre
+  ))
+  const [apellidos, setApellidos] = useState(() => (
+    profile.apellidos === 'Sin especificar' ? sugerido.apellidos : profile.apellidos
+  ))
+  const [telefono, setTelefono] = useState(profile.telefono || '')
+
+  function submit(event) {
+    event.preventDefault()
+    void onSave({ nombre, apellidos, telefono })
+  }
+
+  return (
+    <div id="app">
+      <header className="top">
+        <button
+          aria-label={`Cambiar a tema ${theme === 'dark' ? 'claro' : 'oscuro'}`}
+          className="ib"
+          onClick={onThemeChange}
+          title="Cambiar tema"
+          type="button"
+        >
+          ◐
+        </button>
+      </header>
+      <main>
+        <div className="brand">
+          <div aria-hidden="true" className="logo">✂</div>
+          <h1>hAIr</h1>
+          <p>Verifica tus datos antes de continuar</p>
+        </div>
+        <form className="card account-panel" onSubmit={submit}>
+          <p>Comprueba tu nombre, apellidos y teléfono. Te pediremos que los verifiques cada vez que inicies sesión.</p>
+          <div>
+            <label className="lb" htmlFor="perfil-nombre">Nombre</label>
+            <input
+              autoComplete="given-name"
+              className="in"
+              id="perfil-nombre"
+              maxLength={100}
+              onChange={(event) => setNombre(event.target.value)}
+              required
+              value={nombre}
+            />
+          </div>
+          <div>
+            <label className="lb" htmlFor="perfil-apellidos">Apellidos</label>
+            <input
+              autoComplete="family-name"
+              className="in"
+              id="perfil-apellidos"
+              maxLength={150}
+              onChange={(event) => setApellidos(event.target.value)}
+              required
+              value={apellidos}
+            />
+          </div>
+          <div>
+            <label className="lb" htmlFor="perfil-telefono">Teléfono</label>
+            <input
+              autoComplete="tel"
+              className="in"
+              id="perfil-telefono"
+              inputMode="tel"
+              maxLength={20}
+              onChange={(event) => setTelefono(event.target.value)}
+              pattern="\+?[0-9][0-9 ()-]{6,19}"
+              placeholder="+34 600 000 000"
+              required
+              title="Introduce un teléfono válido con prefijo opcional."
+              type="tel"
+              value={telefono}
+            />
+          </div>
+          {error && <p className="err" role="alert">{error}</p>}
+          <button className="btn p" disabled={busy} type="submit">
+            {busy ? 'Guardando...' : 'Confirmar y continuar'}
+          </button>
+          <button className="btn" disabled={busy} onClick={onLogout} type="button">
+            Cerrar sesión
+          </button>
+        </form>
+      </main>
+    </div>
+  )
+}
+
 function App() {
   const [mode, setMode] = useState('login')
   const [theme, setTheme] = useState(() => {
@@ -42,6 +149,7 @@ function App() {
   })
   const [user, setUser] = useState(null)
   const [profile, setProfile] = useState(null)
+  const [profileVerified, setProfileVerified] = useState(false)
   const [verificationPending, setVerificationPending] = useState(false)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -50,6 +158,7 @@ function App() {
   const [toast, setToast] = useState({ message: '', type: '' })
   const [nombre, setNombre] = useState('')
   const [apellidos, setApellidos] = useState('')
+  const [telefono, setTelefono] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [passwordVisible, setPasswordVisible] = useState(false)
@@ -77,6 +186,7 @@ function App() {
   const syncAccount = useCallback(async (firebaseUser) => {
     setUser(firebaseUser)
     setProfile(null)
+    setProfileVerified(false)
     setVerificationPending(false)
     try {
       const currentProfile = await syncProfile(firebaseUser)
@@ -108,6 +218,7 @@ function App() {
     return onAuthStateChanged(auth, async (currentUser) => {
       setUser(currentUser)
       setProfile(null)
+      setProfileVerified(false)
       setVerificationPending(false)
       if (!currentUser) {
         setLoading(false)
@@ -168,6 +279,9 @@ function App() {
     if (mode === 'register' && !apellidos.trim()) {
       nextErrors.apellidos = 'Introduce tus apellidos.'
     }
+    if (mode === 'register' && !/^\+?[0-9][0-9 ()-]{6,19}$/.test(telefono.trim())) {
+      nextErrors.telefono = 'Introduce un teléfono válido.'
+    }
 
     setFieldErrors(nextErrors)
     return Object.keys(nextErrors).length === 0
@@ -194,15 +308,30 @@ function App() {
         } catch (profileError) {
           profileUpdateError = firebaseErrorMessage(profileError)
         }
-        await credential.user.getIdToken(true)
-        const currentProfile = await syncAccount(credential.user)
-        if (!currentProfile && !credential.user.emailVerified) {
-          let verificationError = ''
+        let verificationError = ''
+        if (!credential.user.emailVerified) {
           try {
             await sendEmailVerification(credential.user)
           } catch (emailError) {
             verificationError = firebaseErrorMessage(emailError)
           }
+        }
+        await credential.user.getIdToken(true)
+        const currentProfile = await syncAccount(credential.user)
+        const updatedProfile = await apiRequest('/api/auth/me', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            nombre: nombre.trim(),
+            apellidos: apellidos.trim(),
+            telefono: telefono.trim(),
+          }),
+        }, credential.user)
+        if (currentProfile) {
+          setProfile(updatedProfile)
+          setProfileVerified(true)
+        }
+        if (!currentProfile && !credential.user.emailVerified) {
           const warning = [
             'La cuenta está creada, pero debes verificar tu correo antes de acceder.',
             profileUpdateError && `No se pudo actualizar el nombre: ${profileUpdateError}`,
@@ -263,12 +392,33 @@ function App() {
     try {
       await signOut(auth)
       setProfile(null)
+      setProfileVerified(false)
       setVerificationPending(false)
       showToast('Sesión cerrada.')
     } catch (authError) {
       const message = firebaseErrorMessage(authError)
       setError(message)
       showToast(message, 'bad')
+    }
+  }
+
+  async function guardarPerfilCliente(datosPerfil) {
+    if (!user) return
+    setBusy(true)
+    setError('')
+    try {
+      const updatedProfile = await apiRequest('/api/auth/me', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(datosPerfil),
+      }, user)
+      setProfile(updatedProfile)
+      setProfileVerified(true)
+      showToast('Datos guardados correctamente.')
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -323,6 +473,21 @@ function App() {
           onLogout={logout}
           onThemeChange={() => setTheme((currentTheme) => currentTheme === 'dark' ? 'light' : 'dark')}
           profile={profile}
+        />
+      )
+    }
+
+    if (!profileVerified) {
+      return (
+        <VerificarPerfil
+          busy={busy}
+          error={error}
+          onLogout={logout}
+          onSave={guardarPerfilCliente}
+          onThemeChange={() => setTheme((currentTheme) => currentTheme === 'dark' ? 'light' : 'dark')}
+          profile={profile}
+          theme={theme}
+          user={user}
         />
       )
     }
@@ -413,8 +578,8 @@ function App() {
           <section aria-labelledby="account-title" className="card account-panel">
             <div>
               <p className="eyebrow">TU CUENTA</p>
-              <h2 id="account-title">Sesión iniciada</h2>
-              <p className="account-email">Sincronizando tu perfil con el backend...</p>
+              <h2 id="account-title">{error ? 'No se pudo completar el acceso' : 'Sesión iniciada'}</h2>
+              {!error && <p className="account-email">Sincronizando tu perfil con el backend...</p>}
             </div>
             {error && <p className="err" role="alert">{error}</p>}
             <button className="btn" disabled={busy} onClick={logout} type="button">
@@ -461,6 +626,27 @@ function App() {
                     {fieldErrors.apellidos && (
                       <p className="msg" id="e-apellidos">{fieldErrors.apellidos}</p>
                     )}
+                  </div>
+                  <div className="register-phone">
+                    <label className="lb" htmlFor="telefono">Teléfono</label>
+                    <input
+                      autoComplete="tel"
+                      aria-describedby={fieldErrors.telefono ? 'e-telefono' : undefined}
+                      aria-invalid={Boolean(fieldErrors.telefono)}
+                      className="in"
+                      id="telefono"
+                      inputMode="tel"
+                      maxLength={20}
+                      onChange={(event) => {
+                        setTelefono(event.target.value)
+                        clearFieldError('telefono')
+                      }}
+                      pattern="\+?[0-9][0-9 ()-]{6,19}"
+                      placeholder="+34 600 000 000"
+                      type="tel"
+                      value={telefono}
+                    />
+                    {fieldErrors.telefono && <p className="msg" id="e-telefono">{fieldErrors.telefono}</p>}
                   </div>
                 </div>
               )}

@@ -23,6 +23,7 @@ export async function apiRequest(path, options = {}, user = auth?.currentUser) {
   if (!response.ok) {
     const error = new Error(result?.mensaje || `Error del servidor (${response.status}).`)
     error.status = response.status
+    error.data = result
     throw error
   }
 

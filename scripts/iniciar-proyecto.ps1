@@ -1,9 +1,4 @@
 [CmdletBinding()]
-# Use -InstalarEsquema only for an explicit, one-time schema installation.
-param(
-    [switch]$InstalarEsquema
-)
-
 $ErrorActionPreference = "Stop"
 
 $projectRoot = Split-Path -Parent $PSScriptRoot
@@ -838,10 +833,7 @@ try {
 
     $dbConnection = Get-DatabaseConnection
     Ensure-MySqlServer -Connection $dbConnection
-    if ($InstalarEsquema) {
-        Initialize-DatabaseIfNeeded -Connection $dbConnection
-        return
-    }
+    Initialize-DatabaseIfNeeded -Connection $dbConnection
 
     Ensure-Jdk21
     Ensure-NodeLts

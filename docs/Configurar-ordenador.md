@@ -188,12 +188,13 @@ Para preparar una instalación nueva:
 
 1. Instalar MySQL Server.
 2. Iniciar el servicio de MySQL.
-3. En una instalación nueva, ejecutar manualmente `database/schema.sql` una sola vez; crea la base `hAIr` y su esquema inicial. No volver a ejecutarlo sobre una base existente.
-4. Copiar `backend/.env.example` a `backend/.env` y rellenar las credenciales de conexión.
+3. Copiar `backend/.env.example` a `backend/.env` y rellenar las credenciales de conexión.
 
-El backend lee las variables desde `backend/.env` cuando se inicia con el script de Windows. También acepta un `.env` en la raíz como alternativa. En producción, configúralas directamente en el entorno del servicio.
+Al ejecutar `iniciar-proyecto.bat`, el lanzador comprueba si existe la base `hAIr`; si falta, crea la base y sus tablas desde `database/schema.sql`. El usuario configurado en `SPRING_DATASOURCE_USERNAME` debe tener permisos para crear bases de datos y tablas. Si `hAIr` ya existe, el lanzador no vuelve a ejecutar el esquema ni modifica sus tablas.
 
-No se deben subir contraseñas personales ni credenciales privadas al repositorio. El inicio normal del backend no crea ni importa el esquema; consulta [`Configuracion-Firebase.md`](./Configuracion-Firebase.md) para el procedimiento manual.
+El esquema nuevo queda en versión 3. Para bases antiguas, revisa [Configuración de Firebase](./Configuracion-Firebase.md#4-instalación-del-esquema) y aplica las migraciones manualmente tras una copia de seguridad; el lanzador no actualiza bases existentes.
+
+El backend lee las variables desde `backend/.env` cuando se inicia con el script de Windows. También acepta un `.env` en la raíz como alternativa. En producción, configúralas directamente en el entorno del servicio. SMTP es opcional; configúralo en el entorno para enviar correos de cancelación. No se deben subir contraseñas personales ni credenciales privadas al repositorio. El backend iniciado por separado no crea ni importa el esquema; la comprobación automática corresponde al lanzador de proyecto.
 
 ## 6. Preparar el backend
 
@@ -297,7 +298,7 @@ No cerrar esta terminal mientras se esté utilizando el frontend.
 
 En Windows, ejecutar `iniciar-proyecto.bat` desde la raíz para comprobar el entorno y abrir backend y frontend en terminales separadas. El frontend solo se abre cuando el backend responde correctamente. Si faltan Java 21 o Node.js LTS, el lanzador intenta instalarlos con `winget`; para instalar herramientas con winget puede ser necesario aceptar una solicitud de permisos.
 
-El lanzador puede crear `backend/.env` y `frontend/.env.local` copiando sus plantillas cuando no exista una configuracion equivalente. Rellena las credenciales reales de MySQL y Firebase antes de usar la aplicacion; guarda el JSON de Firebase Admin fuera del repositorio. MySQL tambien debe tener la contrasena root inicial configurada. El inicio normal del lanzador no crea la base ni importa el esquema; realiza la instalación inicial de forma manual siguiendo la sección 5.
+El lanzador puede crear `backend/.env` y `frontend/.env.local` copiando sus plantillas cuando no exista una configuracion equivalente. Rellena las credenciales de MySQL y Firebase antes de usar la aplicacion; guarda el JSON de Firebase Admin fuera del repositorio. Para crear automáticamente una base ausente, el usuario MySQL configurado necesita permisos de creación; usa credenciales apropiadas para el entorno.
 
 Para iniciar solo un componente, siguen disponibles `iniciar-backend.bat` y `iniciar-frontend.bat` (tambien se conserva `iniciar-backed.bat` por compatibilidad).
 

@@ -1,6 +1,7 @@
 package es.hair.backend.citas.service;
 
 import es.hair.backend.citas.dao.CitaDao;
+import es.hair.backend.citas.TestDatabaseSafety;
 import es.hair.backend.citas.dto.CitaResponse;
 import es.hair.backend.citas.dto.CrearCitaRequest;
 import es.hair.backend.citas.integration.DisponibilidadConsulta;
@@ -11,10 +12,12 @@ import es.hair.backend.citas.model.Cita;
 import es.hair.backend.citas.model.EstadoCita;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.datasource.DataSourceUtils;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.annotation.Propagation;
@@ -47,9 +50,13 @@ class CitaServiceIntegrationTest {
     @Autowired
     private DataSource dataSource;
 
+    @Value("${spring.datasource.url}")
+    private String datasourceUrl;
+
     @Test
     @Transactional
     void creaYCancelaCitaConDaoYMySqlRealesDentroDeLaTransaccion() throws SQLException {
+        TestDatabaseSafety.assumeOnlyTestDatabase(datasourceUrl);
         Long usuarioId = crearUsuario();
         LocalDateTime inicio = LocalDate.now().plusDays(30).atTime(10, 0);
 
@@ -70,6 +77,7 @@ class CitaServiceIntegrationTest {
     @Test
     @Transactional
     void cancelacionPorBloqueoParticipaEnLaTransaccionActual() throws SQLException {
+        TestDatabaseSafety.assumeOnlyTestDatabase(datasourceUrl);
         Long usuarioId = crearUsuario();
         LocalDateTime inicio = LocalDate.now().plusDays(30).atTime(10, 0);
         CitaResponse creada = citaService.crearParaCliente(
@@ -87,6 +95,7 @@ class CitaServiceIntegrationTest {
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void cancelacionPorBloqueoExigeUnaTransaccionIniciadaPorElLlamador() {
+        TestDatabaseSafety.assumeOnlyTestDatabase(datasourceUrl);
         LocalDateTime inicio = LocalDate.now().plusDays(30).atTime(10, 0);
 
         assertThrows(IllegalTransactionStateException.class,
@@ -121,11 +130,13 @@ class CitaServiceIntegrationTest {
     static class DependenciasDePrueba {
 
         @Bean
+        @Primary
         DisponibilidadConsulta disponibilidadConsulta() {
             return inicio -> true;
         }
 
         @Bean
+        @Primary
         UsuarioConsulta usuarioConsulta() {
             return new UsuarioConsulta() {
                 @Override
@@ -139,7 +150,7 @@ class CitaServiceIntegrationTest {
                         Set<Long> usuarioIds) {
                     return usuarioIds.stream().collect(java.util.stream.Collectors.toUnmodifiableMap(
                             id -> id,
-                            id -> new DatosClienteCita(id, "Service", "Test", null)));
+                            id -> new DatosClienteCita(id, "Service", "Test", null, null)));
                 }
             };
         }

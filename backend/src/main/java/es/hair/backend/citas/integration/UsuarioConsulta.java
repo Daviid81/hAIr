@@ -17,7 +17,8 @@ public interface UsuarioConsulta {
             Long id,
             String nombre,
             String apellidos,
-            String telefono
+            String telefono,
+            String email
     ) {
     }
 }

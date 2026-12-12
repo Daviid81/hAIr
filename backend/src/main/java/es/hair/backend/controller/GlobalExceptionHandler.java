@@ -4,6 +4,7 @@ import es.hair.backend.citas.CitasException;
 import es.hair.backend.auth.exception.RepositorioException;
 import es.hair.backend.auth.exception.UsuarioDuplicadoException;
 import es.hair.backend.auth.ReservaCorreoDao;
+import es.hair.backend.citas.exception.CitaFuturaExistenteException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -39,6 +40,14 @@ public class GlobalExceptionHandler {
     public ResponseEntity<Map<String, String>> conflictoReservaCorreo(
             ReservaCorreoDao.ConflictoReservaCorreoException e) {
         return respuesta(HttpStatus.CONFLICT, "La reserva de correo entra en conflicto con una operación anterior.");
+    }
+
+    @ExceptionHandler(CitaFuturaExistenteException.class)
+    public ResponseEntity<Map<String, Object>> citaFuturaExistente(CitaFuturaExistenteException e) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
+                "mensaje", e.getMessage(),
+                "citaId", e.citaId(),
+                "inicio", e.inicio()));
     }
 
     @ExceptionHandler(CitasException.class)

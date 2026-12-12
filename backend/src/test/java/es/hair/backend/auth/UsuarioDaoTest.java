@@ -43,7 +43,11 @@ class UsuarioDaoTest {
                 "firebase-uid", "Usuario@Example.COM", EstadoUsuario.ACTIVO));
 
         verify(jdbcTemplate).update(
-                eq("UPDATE usuario SET email = ?, estado = ? WHERE firebase_uid = ?"),
+                eq("""
+                        UPDATE usuario
+                        SET email = ?, estado = ?
+                        WHERE firebase_uid = ? AND estado <> 'INACTIVO'
+                        """),
                 eq("Usuario@Example.COM"), eq("ACTIVO"), eq("firebase-uid"));
     }
 
@@ -55,7 +59,10 @@ class UsuarioDaoTest {
                 () -> dao.actualizarEstado("firebase-uid", EstadoUsuario.ACTIVO));
 
         verify(jdbcTemplate).update(
-                eq("UPDATE usuario SET estado = ? WHERE firebase_uid = ?"),
+                eq("""
+                        UPDATE usuario SET estado = ?
+                        WHERE firebase_uid = ? AND estado <> 'INACTIVO'
+                        """),
                 eq("ACTIVO"), eq("firebase-uid"));
     }
 }

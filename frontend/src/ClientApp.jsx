@@ -281,10 +281,7 @@ function ClientApp({ profile, onLogout, authError, onThemeChange }) {
           <section aria-labelledby="maintenance-title" className="client-maintenance">
             <div aria-hidden="true" className="client-scissors">✂</div>
             <h2 id="maintenance-title">Chat IA: En desarrollo/mantenimiento</h2>
-            <p>El chat está en desarrollo. Mientras tanto, puedes consultar tus citas o reservar desde el calendario.</p>
-            <button className="client-primary" onClick={() => showView('calendar')} type="button">
-              Agendar cita
-            </button>
+            <p>El chat está en desarrollo. Para reservar una cita, abre tu perfil y selecciona «Agendar cita».</p>
           </section>
         )}
 
@@ -316,14 +313,12 @@ function ClientApp({ profile, onLogout, authError, onThemeChange }) {
                 )}
               </article>
             ) : (
-              <p className="client-empty">No tienes ninguna cita futura confirmada.</p>
+              <p className="client-empty">No tienes ninguna cita.</p>
             )}
-            {appointments.actual ? (
-              <p className="client-hint">Para reservar otra cita, primero cancela la que tienes activa.</p>
-            ) : (
-              <button className="client-primary" onClick={() => showView('calendar')} type="button">
-                Agendar cita
-              </button>
+            {appointments.actual && (
+              <p className="client-hint">
+                Solo puedes tener una cita futura activa. Cancélala antes de elegir otra fecha.
+              </p>
             )}
           </section>
         )}
@@ -403,13 +398,15 @@ function ClientApp({ profile, onLogout, authError, onThemeChange }) {
                 )
               })}
             </div>
-            <p className="client-hint">
-              Días en verde = Días disponibles
-            </p>
+            {!appointments.actual && (
+              <p className="client-hint">
+                Selecciona una fecha disponible; debajo del calendario aparecerán los horarios que puedes reservar.
+              </p>
+            )}
             {appointments.actual && (
               <article aria-live="polite" className="client-confirmed-notice">
                 <h3>Cita confirmada: {formatoCitaConfirmada(appointments.actual.inicio)}</h3>
-                <p>Para pedir otra cita, cancela la que tienes o espera a que pase.</p>
+                <p>Ya tienes una cita activa. Para reservar otra, cancélala desde «Mis citas» o espera a que finalice.</p>
               </article>
             )}
             {loadingCalendar && <p className="client-empty" role="status">Consultando disponibilidad...</p>}
@@ -438,7 +435,7 @@ function ClientApp({ profile, onLogout, authError, onThemeChange }) {
                 )}
               </div>
             )}
-            {!loadingCalendar && !selectedDate && (
+            {!loadingCalendar && !selectedDate && !appointments.actual && (
               <p className="client-empty">Elige un día verde para consultar sus horas disponibles.</p>
             )}
           </section>

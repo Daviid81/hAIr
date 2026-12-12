@@ -36,31 +36,19 @@ public class CitaDao {
             WHERE id = ?
             """.formatted(COLUMNAS_CITA);
 
+    private static final String BUSCAR_POR_ID_PARA_ACTUALIZAR = """
+            SELECT %s
+            FROM cita
+            WHERE id = ?
+            FOR UPDATE
+            """.formatted(COLUMNAS_CITA);
+
     private static final String BUSCAR_POR_USUARIO = """
             SELECT %s
             FROM cita
             WHERE usuario_id = ?
             ORDER BY inicio, id
             """.formatted(COLUMNAS_CITA);
-
-    private static final String EXISTE_FUTURA_CONFIRMADA = """
-            SELECT 1
-            FROM cita
-            WHERE usuario_id = ?
-              AND estado = 'CONFIRMADA'
-              AND inicio > ?
-            LIMIT 1
-            """;
-
-    private static final String EXISTE_OTRA_FUTURA_CONFIRMADA = """
-            SELECT 1
-            FROM cita
-            WHERE usuario_id = ?
-              AND estado = 'CONFIRMADA'
-              AND inicio > ?
-              AND id <> ?
-            LIMIT 1
-            """;
 
     private static final String BUSCAR_SOLAPAMIENTOS_CONFIRMADOS = """
             SELECT %s
@@ -69,6 +57,16 @@ public class CitaDao {
               AND inicio < ?
               AND fin > ?
             ORDER BY inicio, id
+            """.formatted(COLUMNAS_CITA);
+
+    private static final String BUSCAR_SOLAPAMIENTOS_CONFIRMADOS_PARA_ACTUALIZAR = """
+            SELECT %s
+            FROM cita
+            WHERE estado = 'CONFIRMADA'
+              AND inicio < ?
+              AND fin > ?
+            ORDER BY inicio, id
+            FOR UPDATE
             """.formatted(COLUMNAS_CITA);
 
     private static final String BUSCAR_POR_FECHA = """
@@ -152,6 +150,23 @@ public class CitaDao {
         });
     }
 
+    public Optional<Cita> buscarPorIdParaActualizar(Long citaId) {
+        Objects.requireNonNull(citaId, "El ID de la cita es obligatorio");
+        JsonSafeId.require(citaId);
+
+        return ejecutar("Bloquear cita por ID", connection -> {
+            try (PreparedStatement statement =
+                         connection.prepareStatement(BUSCAR_POR_ID_PARA_ACTUALIZAR)) {
+                statement.setLong(1, citaId);
+                try (ResultSet resultSet = statement.executeQuery()) {
+                    return resultSet.next()
+                            ? Optional.of(mapearCita(resultSet))
+                            : Optional.empty();
+                }
+            }
+        });
+    }
+
     public List<Cita> buscarPorUsuario(Long usuarioId) {
         Objects.requireNonNull(usuarioId, "El ID del usuario es obligatorio");
         JsonSafeId.require(usuarioId);
@@ -166,8 +181,8 @@ public class CitaDao {
         });
     }
 
-    public boolean existeCitaFuturaConfirmada(Long usuarioId, LocalDateTime desde,
-                                               Long excluirCitaId) {
+    public Optional<Cita> buscarCitaFuturaConfirmada(Long usuarioId, LocalDateTime desde,
+                                                      Long excluirCitaId) {
         Objects.requireNonNull(usuarioId, "El ID del usuario es obligatorio");
         Objects.requireNonNull(desde, "La fecha de referencia es obligatoria");
         JsonSafeId.require(usuarioId);
@@ -175,9 +190,15 @@ public class CitaDao {
             JsonSafeId.require(excluirCitaId);
         }
 
-        String sql = excluirCitaId == null
-                ? EXISTE_FUTURA_CONFIRMADA
-                : EXISTE_OTRA_FUTURA_CONFIRMADA;
+        String sql = """
+                SELECT %s
+                FROM cita
+                WHERE usuario_id = ?
+                  AND estado = 'CONFIRMADA'
+                  AND inicio > ?
+                """.formatted(COLUMNAS_CITA)
+                + (excluirCitaId == null ? "" : " AND id <> ?")
+                + " ORDER BY inicio, id LIMIT 1";
 
         return ejecutar("Comprobar citas futuras confirmadas", connection -> {
             try (PreparedStatement statement = connection.prepareStatement(sql)) {
@@ -187,7 +208,9 @@ public class CitaDao {
                     statement.setLong(3, excluirCitaId);
                 }
                 try (ResultSet resultSet = statement.executeQuery()) {
-                    return resultSet.next();
+                    return resultSet.next()
+                            ? Optional.of(mapearCita(resultSet))
+                            : Optional.empty();
                 }
             }
         });
@@ -200,6 +223,23 @@ public class CitaDao {
         return ejecutar("Buscar citas confirmadas solapadas", connection -> {
             try (PreparedStatement statement =
                          connection.prepareStatement(BUSCAR_SOLAPAMIENTOS_CONFIRMADOS)) {
+                statement.setObject(1, fin);
+                statement.setObject(2, inicio);
+                try (ResultSet resultSet = statement.executeQuery()) {
+                    return mapearCitas(resultSet);
+                }
+            }
+        });
+    }
+
+    public List<Cita> buscarSolapamientosConfirmadosParaActualizar(
+            LocalDateTime inicio, LocalDateTime fin) {
+        Objects.requireNonNull(inicio, "El inicio del intervalo es obligatorio");
+        Objects.requireNonNull(fin, "El fin del intervalo es obligatorio");
+
+        return ejecutar("Bloquear citas confirmadas solapadas", connection -> {
+            try (PreparedStatement statement = connection.prepareStatement(
+                    BUSCAR_SOLAPAMIENTOS_CONFIRMADOS_PARA_ACTUALIZAR)) {
                 statement.setObject(1, fin);
                 statement.setObject(2, inicio);
                 try (ResultSet resultSet = statement.executeQuery()) {
@@ -237,6 +277,21 @@ public class CitaDao {
             try (PreparedStatement statement = connection.prepareStatement(CANCELAR_POR_ID)) {
                 statement.setLong(1, citaId);
                 return statement.executeUpdate() == 1;
+            }
+        });
+    }
+
+    public boolean bloquearUsuario(Long usuarioId) {
+        Objects.requireNonNull(usuarioId, "El ID del usuario es obligatorio");
+        JsonSafeId.require(usuarioId);
+
+        return ejecutar("Bloquear usuario para operación de citas", connection -> {
+            try (PreparedStatement statement =
+                         connection.prepareStatement("SELECT id FROM usuario WHERE id = ? FOR UPDATE")) {
+                statement.setLong(1, usuarioId);
+                try (ResultSet resultSet = statement.executeQuery()) {
+                    return resultSet.next();
+                }
             }
         });
     }

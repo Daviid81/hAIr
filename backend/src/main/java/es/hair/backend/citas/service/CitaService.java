@@ -1,5 +1,7 @@
 package es.hair.backend.citas.service;
 
+import es.hair.backend.citas.AgendaDiaLockDao;
+import es.hair.backend.citas.CitaCanceladaEvent;
 import es.hair.backend.citas.config.HorarioProperties;
 import es.hair.backend.citas.dao.CitaDao;
 import es.hair.backend.citas.dto.CitaAdminResponse;
@@ -22,6 +24,7 @@ import es.hair.backend.citas.model.Cita;
 import es.hair.backend.citas.model.EstadoCita;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -45,34 +48,42 @@ public class CitaService {
     private static final LocalTime FIN_PLAZO_CANCELACION = LocalTime.of(23, 59, 59, 999_999_999);
 
     private final CitaDao citaDao;
+    private final AgendaDiaLockDao agendaDiaLockDao;
     private final HorarioProperties horario;
     private final ObjectProvider<DisponibilidadConsulta> disponibilidadProvider;
     private final ObjectProvider<UsuarioConsulta> usuarioProvider;
     private final Clock clock;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Autowired
     public CitaService(
             CitaDao citaDao,
+            AgendaDiaLockDao agendaDiaLockDao,
             HorarioProperties horario,
             ObjectProvider<DisponibilidadConsulta> disponibilidadProvider,
-            ObjectProvider<UsuarioConsulta> usuarioProvider
+            ObjectProvider<UsuarioConsulta> usuarioProvider,
+            ApplicationEventPublisher eventPublisher
     ) {
-        this(citaDao, horario, disponibilidadProvider, usuarioProvider,
-                Clock.system(horario.getZonaHoraria()));
+        this(citaDao, agendaDiaLockDao, horario, disponibilidadProvider, usuarioProvider,
+                Clock.system(horario.getZonaHoraria()), eventPublisher);
     }
 
     CitaService(
             CitaDao citaDao,
+            AgendaDiaLockDao agendaDiaLockDao,
             HorarioProperties horario,
             ObjectProvider<DisponibilidadConsulta> disponibilidadProvider,
             ObjectProvider<UsuarioConsulta> usuarioProvider,
-            Clock clock
+            Clock clock,
+            ApplicationEventPublisher eventPublisher
     ) {
         this.citaDao = Objects.requireNonNull(citaDao);
+        this.agendaDiaLockDao = Objects.requireNonNull(agendaDiaLockDao);
         this.horario = Objects.requireNonNull(horario);
         this.disponibilidadProvider = Objects.requireNonNull(disponibilidadProvider);
         this.usuarioProvider = Objects.requireNonNull(usuarioProvider);
         this.clock = Objects.requireNonNull(clock);
+        this.eventPublisher = Objects.requireNonNull(eventPublisher);
     }
 
     @Transactional
@@ -82,6 +93,8 @@ public class CitaService {
 
         LocalDateTime ahora = ahoraLocal();
         LocalDateTime inicio = combinar(solicitud.fecha(), solicitud.horaInicio());
+        agendaDiaLockDao.bloquearFechas(List.of(inicio.toLocalDate()));
+        bloquearUsuario(usuarioAutenticadoId);
         validarInicioFuturo(inicio, ahora);
         validarHuecoDisponible(inicio);
         validarSinOtraCitaFutura(usuarioAutenticadoId, ahora, null);
@@ -93,13 +106,15 @@ public class CitaService {
     public CitaAdminResponse crearParaAdministrador(CrearCitaAdminRequest solicitud) {
         Objects.requireNonNull(solicitud, "La solicitud administrativa es obligatoria");
 
+        LocalDateTime inicio = combinar(solicitud.fecha(), solicitud.horaInicio());
+        agendaDiaLockDao.bloquearFechas(List.of(inicio.toLocalDate()));
+        bloquearUsuario(solicitud.usuarioId());
         UsuarioConsulta usuarios = usuarios();
         UsuarioConsulta.UsuarioActivoParaCita usuario = usuarios
                 .obtenerUsuarioActivoParaCita(solicitud.usuarioId())
                 .orElseThrow(() -> new UsuarioDestinoNoValidoException(solicitud.usuarioId()));
 
         LocalDateTime ahora = ahoraLocal();
-        LocalDateTime inicio = combinar(solicitud.fecha(), solicitud.horaInicio());
         validarInicioFuturo(inicio, ahora);
         validarHuecoDisponible(inicio);
         validarSinOtraCitaFutura(usuario.id(), ahora, null);
@@ -140,7 +155,11 @@ public class CitaService {
     @Transactional
     public CitaResponse cancelarPorCliente(Long usuarioAutenticadoId, Long citaId) {
         Objects.requireNonNull(usuarioAutenticadoId, "El usuario autenticado es obligatorio");
-        Cita cita = buscarObligatoria(citaId);
+        Cita preliminar = buscarObligatoria(citaId);
+        agendaDiaLockDao.bloquearFechas(List.of(preliminar.inicio().toLocalDate()));
+        bloquearUsuario(usuarioAutenticadoId);
+        Cita cita = buscarParaActualizar(citaId);
+        comprobarMismaFecha(preliminar, cita);
         comprobarPropiedad(cita, usuarioAutenticadoId);
         comprobarConfirmada(cita);
 
@@ -155,34 +174,65 @@ public class CitaService {
             throw new CitaNoCancelableException(
                     "La cita ya no está confirmada o fue modificada");
         }
-        return convertir(buscarObligatoria(citaId), ahoraLocal());
+        return convertir(citaConEstado(cita, EstadoCita.CANCELADA), ahoraLocal());
     }
 
     @Transactional
-    public CitaResponse cancelarPorAdministrador(Long citaId) {
-        Cita cita = buscarObligatoria(citaId);
+    public CitaAdminResponse cancelarPorAdministrador(Long citaId) {
+        Cita preliminar = buscarObligatoria(citaId);
+        agendaDiaLockDao.bloquearFechas(List.of(preliminar.inicio().toLocalDate()));
+        bloquearUsuario(preliminar.usuarioId());
+        Cita cita = buscarParaActualizar(citaId);
+        comprobarMismaFecha(preliminar, cita);
         comprobarConfirmada(cita);
         if (!citaDao.cancelarConfirmadaPorId(citaId)) {
             throw new CitaNoCancelableException(
                     "La cita ya no está confirmada o fue modificada");
         }
-        return convertir(buscarObligatoria(citaId), ahoraLocal());
+        eventPublisher.publishEvent(new CitaCanceladaEvent(
+                cita.id(), cita.usuarioId(), cita.inicio(), "por un ajuste de agenda de la barbería"));
+        CitaResponse respuesta = convertir(citaConEstado(cita, EstadoCita.CANCELADA), ahoraLocal());
+        return enriquecerParaAdministrador(respuesta, cita.usuarioId());
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
     public List<CitaAdminCancelacion> cancelarPorBloqueo(LocalDateTime inicio, LocalDateTime fin) {
+        return cancelarPorBloqueo(inicio, fin, "por un cierre de agenda");
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public List<CitaAdminCancelacion> cancelarPorBloqueo(
+            LocalDateTime inicio, LocalDateTime fin, String motivo) {
         validarIntervalo(inicio, fin);
-        List<Cita> afectadas = citaDao.buscarSolapamientosConfirmados(inicio, fin);
+        agendaDiaLockDao.bloquearFechas(fechasAfectadas(inicio, fin));
+        List<Cita> preliminares = citaDao.buscarSolapamientosConfirmados(inicio, fin);
+        preliminares.stream()
+                .map(Cita::usuarioId)
+                .distinct()
+                .sorted()
+                .forEach(this::bloquearUsuario);
+        List<Cita> afectadas =
+                citaDao.buscarSolapamientosConfirmadosParaActualizar(inicio, fin);
+        if (!mismasCitas(preliminares, afectadas)) {
+            throw new CancelacionBloqueoInconsistenteException(
+                    preliminares.size(), afectadas.size());
+        }
         int actualizadas = citaDao.cancelarConfirmadasSolapadasEnIntervalo(inicio, fin);
 
         if (actualizadas != afectadas.size()) {
             throw new CancelacionBloqueoInconsistenteException(afectadas.size(), actualizadas);
         }
 
-        return afectadas.stream()
+        List<CitaAdminCancelacion> cancelaciones = afectadas.stream()
                 .map(cita -> new CitaAdminCancelacion(
                         cita.id(), cita.usuarioId(), cita.inicio(), cita.fin()))
                 .toList();
+        cancelaciones.forEach(cancelacion -> eventPublisher.publishEvent(new CitaCanceladaEvent(
+                cancelacion.citaId(),
+                cancelacion.usuarioId(),
+                cancelacion.inicio(),
+                motivo)));
+        return cancelaciones;
     }
 
     private CitaResponse crearCita(Long usuarioId, LocalDateTime inicio) {
@@ -266,10 +316,68 @@ public class CitaService {
                 () -> new CitaNoEncontradaException(citaId));
     }
 
+    private Cita buscarParaActualizar(Long citaId) {
+        return citaDao.buscarPorIdParaActualizar(citaId).orElseThrow(
+                () -> new CitaNoEncontradaException(citaId));
+    }
+
+    private void bloquearUsuario(Long usuarioId) {
+        if (!citaDao.bloquearUsuario(usuarioId)) {
+            throw new UsuarioDestinoNoValidoException(usuarioId);
+        }
+    }
+
+    private void comprobarMismaFecha(Cita preliminar, Cita actual) {
+        if (!preliminar.inicio().toLocalDate().equals(actual.inicio().toLocalDate())) {
+            throw new CitaNoCancelableException(
+                    "La fecha de la cita cambió durante la operación. Vuelve a intentarlo");
+        }
+    }
+
+    private List<LocalDate> fechasAfectadas(LocalDateTime inicio, LocalDateTime fin) {
+        LocalDate ultimaFecha = fin.minusNanos(1).toLocalDate();
+        List<LocalDate> fechas = new java.util.ArrayList<>();
+        for (LocalDate fecha = inicio.toLocalDate();
+             !fecha.isAfter(ultimaFecha);
+             fecha = fecha.plusDays(1)) {
+            fechas.add(fecha);
+        }
+        return List.copyOf(fechas);
+    }
+
+    private boolean mismasCitas(List<Cita> preliminares, List<Cita> actuales) {
+        if (preliminares.size() != actuales.size()) {
+            return false;
+        }
+        Map<Long, Cita> porId = preliminares.stream()
+                .collect(Collectors.toMap(Cita::id, cita -> cita));
+        return actuales.stream().allMatch(actual -> {
+            Cita preliminar = porId.get(actual.id());
+            return preliminar != null
+                    && preliminar.usuarioId().equals(actual.usuarioId())
+                    && preliminar.inicio().equals(actual.inicio());
+        });
+    }
+
+    private Cita citaConEstado(Cita cita, EstadoCita estado) {
+        return new Cita(
+                cita.id(),
+                cita.usuarioId(),
+                cita.inicio(),
+                cita.fin(),
+                estado,
+                cita.createdAt(),
+                cita.updatedAt()
+        );
+    }
+
     private void validarSinOtraCitaFutura(Long usuarioId, LocalDateTime ahora,
                                            Long excluirCitaId) {
-        if (citaDao.existeCitaFuturaConfirmada(usuarioId, ahora, excluirCitaId)) {
-            throw new CitaFuturaExistenteException(usuarioId);
+        Optional<Cita> existente =
+                citaDao.buscarCitaFuturaConfirmada(usuarioId, ahora, excluirCitaId);
+        if (existente.isPresent()) {
+            Cita cita = existente.orElseThrow();
+            throw new CitaFuturaExistenteException(cita.id(), convertir(cita, ahora).inicio());
         }
     }
 

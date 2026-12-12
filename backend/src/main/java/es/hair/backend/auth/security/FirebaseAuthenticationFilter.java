@@ -50,7 +50,7 @@ public class FirebaseAuthenticationFilter extends OncePerRequestFilter {
             try {
                 var identity = tokenVerifier.verificar(header.substring(7).trim());
                 UsuarioAutenticado usuario = authService.autenticar(identity);
-                if (usuario.estado() == EstadoUsuario.PENDIENTE) {
+                if (usuario.estado() == EstadoUsuario.PENDIENTE && !esActualizacionPerfil(request)) {
                     escribirError(response, HttpServletResponse.SC_FORBIDDEN,
                             "El correo de Firebase debe estar verificado para acceder.");
                     return;
@@ -113,6 +113,10 @@ public class FirebaseAuthenticationFilter extends OncePerRequestFilter {
             }
         }
         filterChain.doFilter(request, response);
+    }
+
+    private boolean esActualizacionPerfil(HttpServletRequest request) {
+        return "PATCH".equals(request.getMethod()) && "/api/auth/me".equals(request.getRequestURI());
     }
 
     private void escribirError(HttpServletResponse response, int status, String mensaje) throws IOException {

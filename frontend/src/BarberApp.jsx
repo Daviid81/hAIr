@@ -1,9 +1,117 @@
 import { useEffect, useRef, useState } from 'react'
+import { strToU8, zipSync } from 'fflate'
+import {
+  bloquearHorarioAdmin,
+  cancelarCitaAdmin,
+  consultarBloqueosAdmin,
+  consultarCitasAdmin,
+  consultarUsuariosAdmin,
+  crearCitaAdmin,
+  desactivarUsuarioAdmin,
+  importarPlantillaAdmin,
+  desbloquearDiaAdmin,
+  desbloquearHorarioAdmin,
+  reactivarUsuarioAdmin,
+} from './services/admin'
+import { consultarDiasDisponibles, consultarHuecosDisponibles } from './services/citas'
 import './BarberApp.css'
 
-// Datos de ejemplo: sustituir por llamadas a services/ cuando existan los endpoints del peluquero.
 const ZONA = 'Europe/Madrid'
 const TRAMOS = [600, 640, 680, 720, 760, 930, 970, 1010, 1050, 1090, 1130]
+
+function escaparXml(value) {
+  return String(value)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&apos;')
+}
+
+function celdaXlsx(referencia, valor, estilo = 0) {
+  return `<c r="${referencia}" s="${estilo}" t="inlineStr"><is><t xml:space="preserve">${escaparXml(valor)}</t></is></c>`
+}
+
+function crearPlantillaXlsx(year, month, monthName) {
+  const dayCount = new Date(year, month + 1, 0).getDate()
+  const filas = [
+    `<row r="1" ht="28" customHeight="1">${celdaXlsx('A1', `Plantilla de cierres · ${monthName}`, 1)}</row>`,
+    `<row r="2" ht="36" customHeight="1">${celdaXlsx('A2', 'Marca X para cerrar el día completo. Los sábados y domingos vienen marcados; borra la X para abrirlos.', 3)}</row>`,
+    `<row r="4">${celdaXlsx('A4', 'Fecha', 2)}${celdaXlsx('B4', 'Día', 2)}${celdaXlsx('C4', 'Bloquear día completo (X)', 2)}</row>`,
+  ]
+
+  for (let day = 1; day <= dayCount; day += 1) {
+    const date = new Date(year, month, day)
+    const dateString = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+    const weekday = date.toLocaleDateString('es-ES', { weekday: 'long' })
+    const weekend = date.getDay() === 0 || date.getDay() === 6
+    const row = day + 4
+    filas.push(
+      `<row r="${row}">${celdaXlsx(`A${row}`, dateString)}${celdaXlsx(`B${row}`, weekday)}${celdaXlsx(`C${row}`, weekend ? 'X' : '')}</row>`,
+    )
+  }
+
+  const xml = (body) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>${body}`
+  const files = {
+    '[Content_Types].xml': strToU8(xml(`
+      <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+        <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+        <Default Extension="xml" ContentType="application/xml"/>
+        <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+        <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+        <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+      </Types>`)),
+    '_rels/.rels': strToU8(xml(`
+      <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+        <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+      </Relationships>`)),
+    'xl/workbook.xml': strToU8(xml(`
+      <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+        <sheets><sheet name="Cierres" sheetId="1" r:id="rId1"/></sheets>
+      </workbook>`)),
+    'xl/_rels/workbook.xml.rels': strToU8(xml(`
+      <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+        <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+        <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+      </Relationships>`)),
+    'xl/styles.xml': strToU8(xml(`
+      <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+        <fonts count="3">
+          <font><sz val="11"/><name val="Calibri"/><color rgb="FF292524"/></font>
+          <font><b/><sz val="16"/><name val="Calibri"/><color rgb="FFFFFFFF"/></font>
+          <font><b/><sz val="11"/><name val="Calibri"/><color rgb="FF292524"/></font>
+        </fonts>
+        <fills count="4">
+          <fill><patternFill patternType="none"/></fill>
+          <fill><patternFill patternType="gray125"/></fill>
+          <fill><patternFill patternType="solid"><fgColor rgb="FF713F12"/><bgColor indexed="64"/></patternFill></fill>
+          <fill><patternFill patternType="solid"><fgColor rgb="FFFDE68A"/><bgColor indexed="64"/></patternFill></fill>
+        </fills>
+        <borders count="2">
+          <border><left/><right/><top/><bottom/><diagonal/></border>
+          <border><left/><right/><top/><bottom style="thin"><color rgb="FFD8CBBB"/></bottom><diagonal/></border>
+        </borders>
+        <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+        <cellXfs count="4">
+          <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+          <xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center"/></xf>
+          <xf numFmtId="0" fontId="2" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/>
+          <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment wrapText="1" vertical="center"/></xf>
+        </cellXfs>
+        <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+      </styleSheet>`)),
+    'xl/worksheets/sheet1.xml': strToU8(xml(`
+      <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+        <dimension ref="A1:C${dayCount + 4}"/>
+        <sheetViews><sheetView workbookViewId="0"><pane ySplit="4" topLeftCell="A5" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A5" sqref="A5"/></sheetView></sheetViews>
+        <cols><col min="1" max="1" width="16" customWidth="1"/><col min="2" max="2" width="20" customWidth="1"/><col min="3" max="3" width="32" customWidth="1"/></cols>
+        <sheetData>${filas.join('')}</sheetData>
+        <autoFilter ref="A4:C${dayCount + 4}"/>
+        <mergeCells count="2"><mergeCell ref="A1:C1"/><mergeCell ref="A2:C2"/></mergeCells>
+      </worksheet>`)),
+  }
+  return zipSync(files, { level: 6 })
+}
 
 function fechaMadrid() {
   const partes = new Intl.DateTimeFormat('en-CA', {
@@ -18,16 +126,6 @@ function fechaMadrid() {
 
 function claveFecha(fecha) {
   return `${fecha.getFullYear()}-${String(fecha.getMonth() + 1).padStart(2, '0')}-${String(fecha.getDate()).padStart(2, '0')}`
-}
-
-function claveDesdeIso(fecha) {
-  const [year, month, day] = fecha.split('-').map(Number)
-  return claveFecha(new Date(year, month - 1, day))
-}
-
-function fechaDesdeIso(fecha) {
-  const [year, month, day] = fecha.split('-').map(Number)
-  return new Date(year, month - 1, day)
 }
 
 function diaMediodia(fecha) {
@@ -74,54 +172,52 @@ function iniciales(profile) {
   return `${profile?.nombre?.[0] || ''}${profile?.apellidos?.[0] || ''}`.toUpperCase() || 'P'
 }
 
+function fechaDeIso(value) {
+  const partes = new Intl.DateTimeFormat('en-CA', {
+    timeZone: ZONA,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date(value))
+  const parte = (tipo) => partes.find((item) => item.type === tipo)?.value
+  return `${parte('year')}-${parte('month')}-${parte('day')}`
+}
+
+function minutosDeIso(value) {
+  const texto = new Intl.DateTimeFormat('en-GB', {
+    timeZone: ZONA,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(new Date(value))
+  return minutosDeHora(texto)
+}
+
+function minutosDeHora(value) {
+  const [hora, minuto] = value.split(':').map(Number)
+  return hora * 60 + minuto
+}
+
 function BarberApp({ profile, onLogout, authError, onThemeChange }) {
   const [hoyIso] = useState(fechaMadrid)
   const [hoy] = useState(() => diaMediodia(hoyIso))
   const [ahora] = useState(() => new Date())
-  const manana = sumarDias(hoy, 1)
-  const sabado = (() => {
-    const fecha = new Date(hoy)
-    while (fecha.getDay() !== 6) fecha.setDate(fecha.getDate() + 1)
-    return claveFecha(fecha)
-  })()
-  const diaBloqueado = claveFecha(sumarDias(hoy, 10))
-
-  const clientesIniciales = [
-    { id: 1, nombre: 'Carlos García', telefono: '612 345 670', email: 'carlos@ejemplo.com', activo: true },
-    { id: 2, nombre: 'Daniel López', telefono: '612 345 671', email: 'daniel@ejemplo.com', activo: true },
-    { id: 3, nombre: 'Alejandro Ruiz', telefono: '612 345 672', email: 'alejandro@ejemplo.com', activo: true },
-    { id: 4, nombre: 'Pablo Sánchez', telefono: '612 345 673', email: 'pablo@ejemplo.com', activo: true },
-    { id: 5, nombre: 'Javier Moreno', telefono: '612 345 674', email: 'javier@ejemplo.com', activo: true },
-    { id: 6, nombre: 'Sergio Díaz', telefono: '612 345 675', email: 'sergio@ejemplo.com', activo: true },
-  ]
-
-  const citasIniciales = [
-    { id: 1, fecha: citaFecha(hoy, 930), clienteId: 1, estado: 'C' },
-    { id: 2, fecha: citaFecha(hoy, 970), clienteId: 2, estado: 'C' },
-    { id: 3, fecha: citaFecha(manana, 600), clienteId: 3, estado: 'C' },
-    { id: 4, fecha: citaFecha(manana, 640), clienteId: 4, estado: 'C' },
-  ]
-  const diaCompleto = sumarDias(hoy, 3)
-  TRAMOS.forEach((tramo, index) => {
-    citasIniciales.push({
-      id: 100 + index,
-      fecha: citaFecha(diaCompleto, tramo),
-      clienteId: (index % clientesIniciales.length) + 1,
-      estado: 'C',
-    })
-  })
-
-  const [clientes, setClientes] = useState(clientesIniciales)
-  const [citas, setCitas] = useState(citasIniciales)
-  const [diasFinSemanaAbiertos] = useState(() => new Set([sabado]))
-  const [diasBloqueados] = useState(() => new Set([diaBloqueado]))
-  const [bloqueos, setBloqueos] = useState([
-    { id: 1, dia: claveFecha(manana), tramo: 720, motivo: 'Descanso' },
-    { id: 2, dia: claveFecha(manana), tramo: 760, motivo: 'Descanso' },
-  ])
+  const [clientes, setClientes] = useState([])
+  const [citas, setCitas] = useState([])
+  const [diasBloqueados, setDiasBloqueados] = useState(new Map())
+  const [bloqueos, setBloqueos] = useState([])
+  const [bloqueosMes, setBloqueosMes] = useState([])
+  const [diasDisponibles, setDiasDisponibles] = useState(new Set())
+  const [huecosDisponibles, setHuecosDisponibles] = useState(new Set())
   const [tab, setTab] = useState('citas')
   const [fechaSeleccionada, setFechaSeleccionada] = useState(hoy)
   const [mesCalendario, setMesCalendario] = useState(() => inicioMes(hoy))
+  const [revision, setRevision] = useState(0)
+  const [cargandoDia, setCargandoDia] = useState(true)
+  const [cargandoMes, setCargandoMes] = useState(true)
+  const [cargandoClientes, setCargandoClientes] = useState(true)
+  const [guardando, setGuardando] = useState(false)
+  const [error, setError] = useState('')
   const [menuAbierto, setMenuAbierto] = useState(false)
   const [busquedaClientes, setBusquedaClientes] = useState('')
   const [desdeBloqueo, setDesdeBloqueo] = useState(TRAMOS[0])
@@ -129,16 +225,95 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
   const [motivoBloqueo, setMotivoBloqueo] = useState('Descanso')
   const [dialogo, setDialogo] = useState(null)
   const [toast, setToast] = useState({ mensaje: '', tipo: '' })
+  const [conflictoCita, setConflictoCita] = useState(null)
+  const [subiendoPlantilla, setSubiendoPlantilla] = useState(false)
   const dialogoAbierto = dialogo !== null
-  const siguienteId = useRef(1000)
   const menuRef = useRef(null)
   const tabsRef = useRef(null)
   const avatarRef = useRef(null)
   const volverRef = useRef(null)
-  const confirmarRef = useRef(null)
-  const toastTimer = useRef(null)
+  const plantillaInputRef = useRef(null)
 
-  const displayError = authError
+  const displayError = error || authError
+
+  useEffect(() => {
+    let active = true
+    const fecha = claveFecha(fechaSeleccionada)
+    Promise.all([
+      consultarCitasAdmin(fecha),
+      consultarBloqueosAdmin(fecha, fecha),
+      consultarHuecosDisponibles(fecha),
+    ])
+      .then(([appointments, blocked, slots]) => {
+        if (!active) return
+        setCitas(appointments)
+        setBloqueos(blocked.horarios)
+        setHuecosDisponibles(new Set(slots))
+        setDiasBloqueados((current) => new Map([
+          ...Array.from(current).filter(([date]) => date !== fecha),
+          ...blocked.dias.map((day) => [day.fecha, day]),
+        ]))
+      })
+      .catch((requestError) => {
+        if (active) setError(requestError.message)
+      })
+      .finally(() => {
+        if (active) setCargandoDia(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [fechaSeleccionada, revision])
+
+  useEffect(() => {
+    let active = true
+    const year = mesCalendario.getFullYear()
+    const month = String(mesCalendario.getMonth() + 1).padStart(2, '0')
+    const start = `${year}-${month}-01`
+    const end = claveFecha(new Date(year, mesCalendario.getMonth() + 1, 0))
+    Promise.all([
+      consultarDiasDisponibles(`${year}-${month}`),
+      consultarBloqueosAdmin(start, end),
+    ])
+      .then(([availableDates, blocked]) => {
+        if (!active) return
+        setDiasDisponibles(new Set(availableDates))
+        setBloqueosMes(blocked.horarios)
+        setDiasBloqueados((current) => {
+          const next = new Map(Array.from(current).filter(([date]) => date < start || date > end))
+          blocked.dias.forEach((day) => next.set(day.fecha, day))
+          return next
+        })
+      })
+      .catch((requestError) => {
+        if (active) setError(requestError.message)
+      })
+      .finally(() => {
+        if (active) setCargandoMes(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [mesCalendario, revision])
+
+  useEffect(() => {
+    let active = true
+    consultarUsuariosAdmin()
+      .then((users) => {
+        if (active) {
+          setClientes(users)
+        }
+      })
+      .catch((requestError) => {
+        if (active) setError(requestError.message)
+      })
+      .finally(() => {
+        if (active) setCargandoClientes(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [revision])
 
   useEffect(() => {
     if (!menuAbierto || !menuRef.current || !tabsRef.current) return
@@ -177,101 +352,153 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
     return () => document.removeEventListener('keydown', tecla)
   }, [dialogoAbierto])
 
-  useEffect(() => () => window.clearTimeout(toastTimer.current), [])
+  useEffect(() => {
+    if (!toast.mensaje) return undefined
+    const timer = window.setTimeout(() => setToast({ mensaje: '', tipo: '' }), 2800)
+    return () => window.clearTimeout(timer)
+  }, [toast])
 
   function mostrarToast(mensaje, tipo = '') {
-    window.clearTimeout(toastTimer.current)
     setToast({ mensaje, tipo })
-    toastTimer.current = window.setTimeout(() => setToast({ mensaje: '', tipo: '' }), 2800)
   }
 
   function cambiarTab(nextTab) {
     setTab(nextTab)
     setMenuAbierto(false)
+    setError('')
   }
 
   function cerrarDialogo() {
     setDialogo(null)
   }
 
+  function seleccionarFecha(fecha) {
+    setError('')
+    setCargandoDia(true)
+    setCitas([])
+    setBloqueos([])
+    setHuecosDisponibles(new Set())
+    setFechaSeleccionada(fecha)
+  }
+
+  function cambiarMesCalendario(offset) {
+    setError('')
+    setCargandoMes(true)
+    setDiasDisponibles(new Set())
+    setBloqueosMes([])
+    setMesCalendario((fecha) => new Date(fecha.getFullYear(), fecha.getMonth() + offset, 1))
+  }
+
+  function refrescarDatos() {
+    setError('')
+    setCargandoDia(true)
+    setCargandoMes(true)
+    setCargandoClientes(true)
+    setCitas([])
+    setBloqueos([])
+    setHuecosDisponibles(new Set())
+    setClientes([])
+    setRevision((actual) => actual + 1)
+  }
+
   function confirmarDialogo() {
     if (!dialogo) return
-    dialogo.onConfirm?.()
+    void ejecutarOperacion(dialogo.onConfirm, dialogo.mensajeExito)
   }
 
   function clientePorId(id) {
-    return clientes.find((cliente) => cliente.id === id)
+    return clientes.find((cliente) => Number(cliente.id) === Number(id))
   }
 
   function citaEn(fecha, tramo) {
-    const objetivo = citaFecha(fecha, tramo).getTime()
-    return citas.find((cita) => cita.estado === 'C' && cita.fecha.getTime() === objetivo)
+    const dia = claveFecha(fecha)
+    return citas.find((cita) => cita.estado === 'CONFIRMADA'
+      && fechaDeIso(cita.inicio) === dia
+      && minutosDeIso(cita.inicio) === tramo)
   }
 
   function bloqueoEn(fecha, tramo) {
     const dia = claveFecha(fecha)
-    return bloqueos.find((bloqueo) => bloqueo.dia === dia && bloqueo.tramo === tramo)
+    return bloqueos.find((bloqueo) => bloqueo.fecha === dia
+      && minutosDeHora(bloqueo.horaInicio) < tramo + 40
+      && minutosDeHora(bloqueo.horaFin) > tramo)
   }
 
   function motivoDiaCerrado(fecha) {
-    const clave = claveFecha(fecha)
-    const finSemana = fecha.getDay() === 0 || fecha.getDay() === 6
-    if (diasBloqueados.has(clave)) return 'Día bloqueado desde la plantilla del mes.'
-    if (finSemana && !diasFinSemanaAbiertos.has(clave)) {
-      return 'Fin de semana cerrado. Para abrirlo, quita la X en la plantilla del mes.'
+    const cierre = diasBloqueados.get(claveFecha(fecha))
+    return cierre ? (cierre.motivo || 'Día bloqueado por administración.') : null
+  }
+
+  async function ejecutarOperacion(peticion, mensajeExito) {
+    if (!peticion) return
+    setGuardando(true)
+    setError('')
+    try {
+      const resultado = await peticion()
+      refrescarDatos()
+      setDialogo(null)
+      mostrarToast(typeof mensajeExito === 'function' ? mensajeExito(resultado) : mensajeExito)
+    } catch (requestError) {
+      if (requestError.status === 409
+          && requestError.data?.citaId
+          && requestError.data?.inicio) {
+        setDialogo(null)
+        setConflictoCita(requestError.data)
+        setError('')
+        return
+      }
+      setError(requestError.message)
+      mostrarToast(requestError.message, 'bad')
+    } finally {
+      setGuardando(false)
     }
-    return null
+  }
+
+  function cambiarFechaDesdeInput(valor) {
+    if (valor) seleccionarFecha(diaMediodia(valor))
+  }
+
+  function bloquearVarios() {
+    const inicio = TRAMOS.indexOf(Number(desdeBloqueo))
+    const fin = TRAMOS.indexOf(Number(hastaBloqueo))
+    if (fin < inicio) {
+      mostrarToast('La hora final debe ser posterior a la inicial', 'bad')
+      return
+    }
+    bloquearTramos(TRAMOS.slice(inicio, fin + 1), motivoBloqueo.trim() || 'Descanso')
   }
 
   function bloquearTramos(tramos, motivo) {
     const afectadas = tramos
       .map((tramo) => citaEn(fechaSeleccionada, tramo))
       .filter(Boolean)
-    const aplicar = () => {
-      if (afectadas.length) {
-        setCitas((actuales) => actuales.map((cita) => (
-          afectadas.some((afectada) => afectada.id === cita.id)
-            ? { ...cita, estado: 'X' }
-            : cita
-        )))
-      }
-      setBloqueos((actuales) => {
-        const siguientes = [...actuales]
-        tramos.forEach((tramo) => {
-          if (!bloqueoEn(fechaSeleccionada, tramo)) {
-            siguienteId.current += 1
-            siguientes.push({
-              id: siguienteId.current,
-              dia: claveFecha(fechaSeleccionada),
-              tramo,
-              motivo,
-            })
-          }
-        })
-        return siguientes
-      })
-      mostrarToast(afectadas.length
-        ? `${afectadas.length} cita(s) cancelada(s). Correo enviado a los clientes`
-        : 'Tramo bloqueado')
-    }
+    const inicio = Math.min(...tramos)
+    const fin = Math.max(...tramos) + 40
+    const request = () => bloquearHorarioAdmin(
+      claveFecha(fechaSeleccionada),
+      formatoHora(inicio),
+      formatoHora(fin),
+      motivo,
+    )
+    const mensajeExito = (resultado) => resultado.citasCanceladas
+      ? `Bloqueo guardado. Se cancelaron ${resultado.citasCanceladas} cita(s).`
+      : 'Tramo bloqueado.'
 
     if (!afectadas.length) {
-      aplicar()
+      void ejecutarOperacion(request, mensajeExito)
       return
     }
     const detalle = afectadas.map((cita) => {
-      const cliente = clientePorId(cita.clienteId)
-      return `${cliente?.nombre || 'Cliente'} (${formatoHora(cita.fecha.getHours() * 60 + cita.fecha.getMinutes())})`
+      const cliente = clientePorId(cita.usuarioId)
+      return `${cliente?.nombre || 'Cliente'} (${formatoHora(minutosDeIso(cita.inicio))})`
     }).join(', ')
     setDialogo({
       title: 'Hay citas en este tramo',
-      text: `Se cancelarán: ${detalle}. Cada cliente recibirá un correo para contactar con el peluquero o reservar otro día.`,
+      text: `Se cancelarán: ${detalle}. Se enviará un aviso por correo a los clientes afectados si el SMTP está configurado.`,
       confirmText: 'Cancelar citas y bloquear',
       confirmStyle: 'd',
-      onConfirm: () => {
-        aplicar()
-        setDialogo(null)
-      },
+      onConfirm: request,
+      mensajeExito,
     })
   }
 
@@ -285,10 +512,10 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
       const [clienteSeleccionado, setClienteSeleccionado] = useState(estadoInicial.seleccionado)
 
       const clientesEncontrados = clientes.filter((cliente) => {
-        if (!cliente.activo) return false
+        if (cliente.estado !== 'ACTIVO') return false
         const termino = busqueda.trim().toLowerCase()
         if (!termino) return true
-        const telefono = cliente.telefono.replace(/\s/g, '')
+        const telefono = (cliente.telefono || '').replace(/\s/g, '')
         const terminoTelefono = termino.replace(/\s/g, '')
         return cliente.nombre.toLowerCase().includes(termino)
           || cliente.email.toLowerCase().includes(termino)
@@ -338,104 +565,109 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
       confirmDisabled: true,
       onConfirm: () => {
         if (!seleccionado) return
-        siguienteId.current += 1
-        setCitas((actuales) => [
-          ...actuales,
-          { id: siguienteId.current, fecha: citaFecha(fechaSeleccionada, tramo), clienteId: seleccionado, estado: 'C' },
-        ])
-        setDialogo(null)
-        mostrarToast('Cita creada. Correo enviado al cliente')
+        return crearCitaAdmin(
+          seleccionado,
+          claveFecha(fechaSeleccionada),
+          formatoHora(tramo),
+        )
       },
+      mensajeExito: 'Cita creada.',
     })
   }
 
   function cancelarCita(cita) {
+    const nombreCliente = clientePorId(cita.usuarioId)?.nombre || 'El cliente'
     setDialogo({
       title: '¿Cancelar la cita?',
-      text: `${clientePorId(cita.clienteId)?.nombre} · ${formatoHora(cita.fecha.getHours() * 60 + cita.fecha.getMinutes())}. El hueco quedará libre.`,
+      text: `${nombreCliente} · ${formatoHora(minutosDeIso(cita.inicio))}. El hueco quedará libre y se avisará al cliente por correo si el SMTP está configurado.`,
       confirmText: 'Sí, cancelar',
       confirmStyle: 'd',
-      onConfirm: () => {
-        setCitas((actuales) => actuales.map((actual) => (
-          actual.id === cita.id ? { ...actual, estado: 'X' } : actual
-        )))
-        setDialogo(null)
-        mostrarToast('Cita cancelada')
-      },
+      onConfirm: () => cancelarCitaAdmin(cita.id),
+      mensajeExito: 'Cita cancelada.',
     })
   }
 
   function desactivarCliente(cliente) {
-    if (!cliente.activo) {
-      setClientes((actuales) => actuales.map((actual) => (
-        actual.id === cliente.id ? { ...actual, activo: true } : actual
-      )))
-      mostrarToast('Cliente activado')
+    if (cliente.estado === 'INACTIVO') {
+      void ejecutarOperacion(
+        () => reactivarUsuarioAdmin(cliente.id),
+        'Cuenta reactivada como PENDIENTE; el usuario debe verificar su correo.',
+      )
       return
     }
 
-    function cambiarFechaDesdeInput(valor) {
-      if (valor) setFechaSeleccionada(diaMediodia(valor))
-    }
     setDialogo({
       title: '¿Desactivar cliente?',
       text: `${cliente.nombre} no podrá iniciar sesión ni reservar. Sus citas se conservan.`,
       confirmText: 'Desactivar',
       confirmStyle: 'd',
-      onConfirm: () => {
-        setClientes((actuales) => actuales.map((actual) => (
-          actual.id === cliente.id ? { ...actual, activo: false } : actual
-        )))
-        setDialogo(null)
-        mostrarToast('Cliente desactivado')
-      },
+      onConfirm: () => desactivarUsuarioAdmin(cliente.id),
+      mensajeExito: 'Cliente desactivado.',
     })
   }
 
-  function depurarCitas() {
-    const corte = new Date(hoy)
-    corte.setMonth(corte.getMonth() - 3)
-    const fechaCorte = corte.toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' })
-    setDialogo({
-      title: 'Depurar citas antiguas',
-      text: `Vas a borrar las citas anteriores al ${fechaCorte} y conservar solo las de los últimos 3 meses. Hay 57 citas afectadas. ¿Quieres continuar?`,
-      confirmText: 'Continuar',
-      confirmStyle: 'p',
-      onConfirm: () => setDialogo({
-        title: 'Esta acción es definitiva',
-        text: 'No se puede deshacer. ¿Seguro que quieres borrar definitivamente 57 citas?',
-        confirmText: 'Sí, borrar definitivamente',
-        confirmStyle: 'd',
-        onConfirm: () => {
-          setDialogo(null)
-          mostrarToast('Se han borrado 57 citas')
-        },
-      }),
-    })
+  function desbloquearDiaSeleccionado() {
+    const fecha = claveFecha(fechaSeleccionada)
+    void ejecutarOperacion(() => desbloquearDiaAdmin(fecha), 'Día desbloqueado.')
+  }
+
+  function descargarPlantilla() {
+    try {
+      const year = mesCalendario.getFullYear()
+      const month = mesCalendario.getMonth()
+      const content = crearPlantillaXlsx(year, month, formatoMes(mesCalendario))
+      const url = URL.createObjectURL(new Blob([content], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      }))
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `hair-cierres-${year}-${String(month + 1).padStart(2, '0')}.xlsx`
+      link.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch {
+      setError('No se pudo generar la plantilla .xlsx. Vuelve a intentarlo.')
+    }
+  }
+
+  async function subirPlantilla(event) {
+    const file = event.target.files?.[0]
+    if (!file) return
+    setSubiendoPlantilla(true)
+    setError('')
+    try {
+      const result = await importarPlantillaAdmin(file)
+      setMesCalendario(new Date(result.anio, result.mes - 1, 1))
+      refrescarDatos()
+      mostrarToast(
+        `Plantilla aplicada: ${result.diasBloqueados} días bloqueados y ${result.citasCanceladas} citas canceladas. Se avisará por correo si el SMTP está configurado.`,
+      )
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setSubiendoPlantilla(false)
+      event.target.value = ''
+    }
+  }
+
+  async function cancelarCitaConflictiva() {
+    if (!conflictoCita) return
+    setGuardando(true)
+    setError('')
+    try {
+      await cancelarCitaAdmin(conflictoCita.citaId)
+      setConflictoCita(null)
+      refrescarDatos()
+      mostrarToast('Cita cancelada. Ya puedes volver a crear la nueva.')
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setGuardando(false)
+    }
   }
 
   function vistaCitas() {
     const clave = claveFecha(fechaSeleccionada)
     const motivo = motivoDiaCerrado(fechaSeleccionada)
-    const purga = (
-      <div className="barber-card barber-purge">
-        <h3>Depurar citas antiguas</h3>
-        <p>Borra definitivamente las citas anteriores a los últimos 3 meses.</p>
-        <button className="barber-button barber-danger" onClick={depurarCitas} type="button">
-          Depurar citas antiguas
-        </button>
-      </div>
-    )
-
-    function bloquearVarios() {
-      const inicio = TRAMOS.indexOf(Number(desdeBloqueo))
-      const fin = TRAMOS.indexOf(Number(hastaBloqueo))
-      if (fin < inicio) {
-        mostrarToast('La hora final debe ser posterior a la inicial', 'bad')
-        return
-      }
-      bloquearTramos(TRAMOS.slice(inicio, fin + 1), motivoBloqueo.trim() || 'Descanso')
-    }
 
     if (motivo) {
       return (
@@ -444,7 +676,7 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
             <button
               aria-label="Día anterior"
               className="barber-icon-button"
-              onClick={() => setFechaSeleccionada((fecha) => sumarDias(fecha, -1))}
+              onClick={() => seleccionarFecha(sumarDias(fechaSeleccionada, -1))}
               type="button"
             >
               ‹
@@ -453,7 +685,7 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
             <button
               aria-label="Día siguiente"
               className="barber-icon-button"
-              onClick={() => setFechaSeleccionada((fecha) => sumarDias(fecha, 1))}
+              onClick={() => seleccionarFecha(sumarDias(fechaSeleccionada, 1))}
               type="button"
             >
               ›
@@ -462,7 +694,7 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
           <div className="barber-actions barber-date-actions">
             <button
               className="barber-button barber-today"
-              onClick={() => setFechaSeleccionada(hoy)}
+              onClick={() => seleccionarFecha(hoy)}
               type="button"
             >
               Hoy
@@ -475,41 +707,44 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
               value={clave}
             />
           </div>
-          <div className="barber-empty">{motivo}</div>
+          <div className="barber-empty">
+            {motivo} Para abrirlo, quita la X en la plantilla mensual y vuelve a subirla.
+          </div>
           <div className="barber-actions">
             <button className="barber-button" onClick={() => cambiarTab('calendario')} type="button">
               Ir al Calendario
             </button>
+            <button
+              className="barber-button barber-primary"
+              disabled={guardando || cargandoDia}
+              onClick={desbloquearDiaSeleccionado}
+              type="button"
+            >
+              Desbloquear día
+            </button>
           </div>
-          {purga}
         </>
       )
     }
 
-    let citasDia = 0
-    let bloqueadosDia = 0
+    const citasDia = citas.filter((cita) => cita.estado === 'CONFIRMADA').length
+    const tramosBloqueados = TRAMOS.filter((tramo) => bloqueoEn(fechaSeleccionada, tramo))
     const filas = TRAMOS.map((tramo) => {
       const fechaTramo = citaFecha(fechaSeleccionada, tramo)
       const cita = citaEn(fechaSeleccionada, tramo)
       const bloqueo = bloqueoEn(fechaSeleccionada, tramo)
       const pasado = fechaTramo < ahora
+      const disponible = Array.from(huecosDisponibles)
+        .some((hora) => hora.slice(0, 5) === formatoHora(tramo))
       let clase = ''
-      let informacion = ''
       let accion = ''
 
       if (cita) {
-        citasDia += 1
-        const cliente = clientePorId(cita.clienteId)
         clase = 'is-cita'
-        informacion = (
-          <>
-            <strong>{cliente?.nombre}</strong>
-            <small>{cliente?.telefono}</small>
-          </>
-        )
-        accion = pasado ? null : (
+        accion = (
           <button
             className="barber-small barber-danger"
+            disabled={guardando || cargandoDia}
             onClick={() => cancelarCita(cita)}
             type="button"
           >
@@ -517,21 +752,12 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
           </button>
         )
       } else if (bloqueo) {
-        bloqueadosDia += 1
         clase = 'is-blocked'
-        informacion = (
-          <>
-            <strong>🔒 {bloqueo.motivo}</strong>
-            <small>Tramo bloqueado</small>
-          </>
-        )
-      } else {
-        informacion = (
-          <span className="barber-free">{pasado ? 'Sin cita' : 'Libre'}</span>
-        )
-        accion = pasado ? null : (
+      } else if (disponible) {
+        accion = (
           <button
             className="barber-small barber-primary"
+            disabled={guardando || cargandoDia}
             onClick={() => crearCita(tramo)}
             type="button"
           >
@@ -539,17 +765,26 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
           </button>
         )
       }
+      const cliente = cita ? clientePorId(cita.usuarioId) : null
+      const informacion = cita
+        ? <><strong>{cliente?.nombre}</strong><small>{cliente?.telefono}</small></>
+        : bloqueo
+          ? <><strong>🔒 {bloqueo.motivo}</strong><small>Tramo bloqueado</small></>
+          : <span className="barber-free">{disponible ? 'Libre' : pasado ? 'Pasado' : 'No disponible'}</span>
 
       let candado = null
-      if (!pasado) {
+      if (!pasado && (disponible || bloqueo || cita)) {
         candado = (
           <button
             aria-label={`${bloqueo ? 'Desbloquear' : 'Bloquear'} tramo ${formatoHora(tramo)}`}
             className="barber-small"
+            disabled={guardando || cargandoDia}
             onClick={() => {
               if (bloqueo) {
-                setBloqueos((actuales) => actuales.filter((actual) => actual.id !== bloqueo.id))
-                mostrarToast('Tramo desbloqueado')
+                void ejecutarOperacion(
+                  () => desbloquearHorarioAdmin(bloqueo.id),
+                  'Tramo desbloqueado.',
+                )
               } else {
                 bloquearTramos([tramo], 'Bloqueado')
               }
@@ -577,7 +812,7 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
           <button
             aria-label="Día anterior"
             className="barber-icon-button"
-            onClick={() => setFechaSeleccionada((fecha) => sumarDias(fecha, -1))}
+            onClick={() => seleccionarFecha(sumarDias(fechaSeleccionada, -1))}
             type="button"
           >
             ‹
@@ -586,7 +821,7 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
           <button
             aria-label="Día siguiente"
             className="barber-icon-button"
-            onClick={() => setFechaSeleccionada((fecha) => sumarDias(fecha, 1))}
+            onClick={() => seleccionarFecha(sumarDias(fechaSeleccionada, 1))}
             type="button"
           >
             ›
@@ -595,7 +830,7 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
         <div className="barber-actions barber-date-actions">
           <button
             className="barber-button barber-today"
-            onClick={() => setFechaSeleccionada(hoy)}
+            onClick={() => seleccionarFecha(hoy)}
             type="button"
           >
             Hoy
@@ -608,13 +843,14 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
             value={clave}
           />
         </div>
+        {cargandoDia && <div className="barber-empty" role="status">Cargando agenda real...</div>}
         <div className="barber-summary">
           <span><strong>{citasDia}</strong> citas</span>
-          <span><strong>{bloqueadosDia}</strong> bloqueados</span>
-          <span><strong>{TRAMOS.length - citasDia - bloqueadosDia}</strong> libres</span>
+          <span><strong>{tramosBloqueados.length}</strong> bloqueados</span>
+          <span><strong>{Array.from(huecosDisponibles).length}</strong> libres</span>
         </div>
         <details className="barber-card barber-multi-block">
-          <summary>Bloquear varios tramos</summary>
+          <summary>Bloquear tramo</summary>
           <div className="barber-fields">
             <div>
               <label htmlFor="barber-desde">Desde</label>
@@ -658,30 +894,22 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
             onClick={bloquearVarios}
             type="button"
           >
-            Bloquear tramos
+            Bloquear tramo
           </button>
-          <p>Si hay citas en esos tramos se cancelan y se avisa a los clientes por correo.</p>
+          <p>Las citas afectadas se cancelarán y se avisará por correo si el SMTP está configurado.</p>
         </details>
         {filas}
-        {purga}
       </>
     )
   }
 
   function informacionDia(fecha) {
     const clave = claveFecha(fecha)
-    const finSemana = fecha.getDay() === 0 || fecha.getDay() === 6
     if (diasBloqueados.has(clave)) return { clase: 'blocked', marca: 'X' }
-    if (finSemana && !diasFinSemanaAbiertos.has(clave)) return { clase: 'weekend', marca: 'X' }
     if (fecha < hoy) return { clase: '', marca: '' }
-    let libres = 0
-    let bloqueados = 0
-    TRAMOS.forEach((tramo) => {
-      if (bloqueoEn(fecha, tramo)) bloqueados += 1
-      else if (!citaEn(fecha, tramo) && citaFecha(fecha, tramo) > ahora) libres += 1
-    })
-    if (!libres) return { clase: 'full', marca: '' }
-    return { clase: bloqueados ? 'busy' : 'available', marca: '' }
+    const tieneBloqueos = bloqueosMes.some((bloqueo) => bloqueo.fecha === clave)
+    if (tieneBloqueos) return { clase: 'busy', marca: '' }
+    return { clase: diasDisponibles.has(clave) ? 'available' : 'full', marca: '' }
   }
 
   function vistaCalendario() {
@@ -702,7 +930,7 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
           className={`barber-day ${info.clase} ${clave === hoyClave ? 'today' : ''}`}
           key={clave}
           onClick={() => {
-            setFechaSeleccionada(fecha)
+            seleccionarFecha(fecha)
             cambiarTab('citas')
           }}
           type="button"
@@ -719,7 +947,7 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
           <button
             aria-label="Mes anterior"
             className="barber-icon-button"
-            onClick={() => setMesCalendario((fecha) => new Date(fecha.getFullYear(), fecha.getMonth() - 1, 1))}
+            onClick={() => cambiarMesCalendario(-1)}
             type="button"
           >
             ‹
@@ -728,7 +956,7 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
           <button
             aria-label="Mes siguiente"
             className="barber-icon-button"
-            onClick={() => setMesCalendario((fecha) => new Date(fecha.getFullYear(), fecha.getMonth() + 1, 1))}
+            onClick={() => cambiarMesCalendario(1)}
             type="button"
           >
             ›
@@ -740,22 +968,45 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
           ))}
           {celdas}
         </div>
+        {cargandoMes && <div className="barber-empty" role="status">Consultando calendario del backend...</div>}
         <div className="barber-legend">
           <span><i className="barber-square available" /> Citas disponibles</span>
           <span><i className="barber-square busy" /> Con un tramo horario bloqueado</span>
           <span><i className="barber-square blocked">X</i> Día bloqueado</span>
-          <span><i className="barber-square closed" /> Día completo (con X gris: fin de semana cerrado)</span>
+          <span><i className="barber-square closed" /> Día sin huecos disponibles</span>
           <span><i className="barber-square today" /> Hoy</span>
         </div>
         <div className="barber-card barber-template">
           <h3>Plantilla del mes</h3>
-          <p>Descárgala, marca con X los días cerrados y súbela. Los sábados y domingos vienen con X; quítala para abrirlos. Aquí solo se bloquean días enteros. Los tramos horarios se gestionan en Citas.</p>
+          <p>
+            Descárgala, marca con X los días cerrados y súbela. Los sábados y domingos vienen con X; quítala para abrirlos.
+            Aquí solo se bloquean días enteros. Los tramos horarios se gestionan en la pestaña de Citas.
+          </p>
           <div className="barber-actions barber-template-actions">
-            {/* Pendiente de implementar */}
-            <button className="barber-button" type="button">Descargar .xlsx</button>
-            {/* Pendiente de implementar */}
-            <button className="barber-button barber-primary" type="button">Subir plantilla</button>
+            <button
+              className="barber-button"
+              disabled={subiendoPlantilla || guardando}
+              onClick={() => void descargarPlantilla()}
+              type="button"
+            >
+              Descargar .xlsx
+            </button>
+            <button
+              className="barber-button barber-primary"
+              disabled={subiendoPlantilla || guardando}
+              onClick={() => plantillaInputRef.current?.click()}
+              type="button"
+            >
+              {subiendoPlantilla ? 'Subiendo...' : 'Subir plantilla'}
+            </button>
           </div>
+          <input
+            accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            className="barber-file-input"
+            onChange={subirPlantilla}
+            ref={plantillaInputRef}
+            type="file"
+          />
         </div>
       </>
     )
@@ -764,7 +1015,8 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
   function vistaClientes() {
     const termino = busquedaClientes.trim().toLowerCase()
     const coincidentes = clientes.filter((cliente) => (
-      `${cliente.nombre}${cliente.email}`.toLowerCase().includes(termino)
+      `${cliente.nombre} ${cliente.apellidos} ${cliente.email} ${cliente.telefono || ''}`
+        .toLowerCase().includes(termino)
     ))
 
     return (
@@ -779,22 +1031,32 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
             value={busquedaClientes}
           />
         </div>
+        {cargandoClientes && <div className="barber-empty" role="status">Cargando clientes del backend...</div>}
         {coincidentes.map((cliente) => (
           <div className="barber-row barber-client-row" key={cliente.id}>
             <div className="barber-info">
-              <strong>{cliente.nombre}{cliente.activo ? '' : ' (desactivado)'}</strong>
-              <small>{cliente.telefono} · {cliente.email}</small>
+              <strong>
+                {cliente.nombre} {cliente.apellidos}
+                {cliente.estado === 'INACTIVO' ? ' (desactivado)' : ''}
+                {cliente.estado === 'PENDIENTE' ? ' (pendiente de verificación)' : ''}
+              </strong>
+              <small>{cliente.telefono || 'Sin teléfono'} · {cliente.email}</small>
             </div>
             <button
-              className={`barber-small ${cliente.activo ? 'barber-danger' : ''}`}
+              className={`barber-small ${cliente.estado === 'ACTIVO' ? 'barber-danger' : ''}`}
+              disabled={guardando || cliente.estado === 'PENDIENTE'}
               onClick={() => desactivarCliente(cliente)}
               type="button"
             >
-              {cliente.activo ? 'Desactivar' : 'Activar'}
+              {cliente.estado === 'ACTIVO' ? 'Desactivar' : cliente.estado === 'INACTIVO' ? 'Reactivar' : 'Pendiente'}
             </button>
           </div>
         ))}
-        {!coincidentes.length && <div className="barber-empty">Ningún cliente coincide.</div>}
+        {!cargandoClientes && !coincidentes.length && (
+          <div className="barber-empty">
+            {clientes.length ? 'Ningún cliente coincide.' : 'No hay clientes registrados.'}
+          </div>
+        )}
       </>
     )
   }
@@ -839,7 +1101,49 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
           </div>
         )}
       </header>
-      {displayError && <p className="barber-auth-error" role="alert">{displayError}</p>}
+      {conflictoCita && (
+        <section aria-live="assertive" className="barber-auth-error barber-booking-conflict" role="alert">
+          <div>
+            <strong>Este cliente ya tiene una cita confirmada.</strong>
+            <span>
+              {' '}{formatoDia(diaMediodia(fechaDeIso(conflictoCita.inicio)))}
+              {' a las '}{formatoHora(minutosDeIso(conflictoCita.inicio))}.
+              Cancélala antes de crear otra.
+            </span>
+          </div>
+          <button
+            className="barber-small barber-danger"
+            disabled={guardando}
+            onClick={() => void cancelarCitaConflictiva()}
+            type="button"
+          >
+            Cancelar cita
+          </button>
+          <button
+            aria-label="Cerrar aviso"
+            className="barber-small barber-conflict-close"
+            disabled={guardando}
+            onClick={() => setConflictoCita(null)}
+            type="button"
+          >
+            ×
+          </button>
+          {error && <span className="barber-conflict-error">{error}</span>}
+        </section>
+      )}
+      {displayError && !conflictoCita && (
+        <p className="barber-auth-error" role="alert">
+          {displayError}
+          <button
+            className="barber-small"
+            disabled={guardando}
+            onClick={refrescarDatos}
+            type="button"
+          >
+            Reintentar
+          </button>
+        </p>
+      )}
       <nav className="barber-tabs" ref={tabsRef} role="tablist">
         <button
           aria-selected={tab === 'citas'}
@@ -896,9 +1200,8 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
               </button>
               <button
                 className={`barber-button ${dialogo.confirmStyle === 'd' ? 'barber-danger' : 'barber-primary'}`}
-                disabled={dialogo.confirmDisabled}
+              disabled={guardando || dialogo.confirmDisabled}
                 onClick={confirmarDialogo}
-                ref={confirmarRef}
                 type="button"
               >
                 {dialogo.confirmText}

@@ -2,6 +2,18 @@
 
 Todas estas rutas requieren un ID token válido de Firebase en `Authorization: Bearer <token>`. El backend obtiene el `usuario_id` del principal autenticado; no acepta un ID de cliente enviado en el cuerpo o la URL.
 
+## Perfil
+
+### `PATCH /api/auth/me`
+
+Guarda nombre, apellidos y teléfono del usuario autenticado:
+
+```json
+{"nombre":"Ana","apellidos":"García López","telefono":"+34 600 000 000"}
+```
+
+El frontend pide confirmar estos datos en cada inicio de sesión antes de mostrar la aplicación. La ruta también permite a una cuenta `PENDIENTE` completar su perfil antes de verificar el correo; no permite consultar ni modificar el perfil de otra cuenta.
+
 ## Disponibilidad
 
 ### `GET /api/citas/disponibilidad?mes=AAAA-MM`
@@ -59,3 +71,41 @@ Responde `201 Created` con la cita confirmada. Si el hueco ya no está libre o e
 ### `PATCH /api/citas/{id}/cancelacion`
 
 Cancela únicamente una cita propia confirmada y dentro del límite de las 23:59 del penúltimo día anterior a la cita. La fila no se borra: su estado pasa a `CANCELADA`, por lo que permanece en el historial y deja de ocupar el hueco.
+
+## Administración
+
+Todas las rutas `/api/admin/**` requieren un ID token válido de Firebase cuyo usuario tenga el rol `ADMIN`. El rol procede de los datos de usuario del backend; no se concede por coincidencia del correo.
+
+### Citas
+
+| Método y ruta | Función |
+|---|---|
+| `GET /api/admin/citas?fecha=AAAA-MM-DD&estado=CONFIRMADA` | Consulta citas del día; `estado` es opcional. |
+| `POST /api/admin/citas` | Crea una cita para un usuario activo. El cuerpo usa `usuarioId`, `fecha` y `horaInicio`. Responde `201`. |
+| `PATCH /api/admin/citas/{id}/cancelacion` | Cancela una cita confirmada. |
+
+### Bloqueos de agenda
+
+| Método y ruta | Función |
+|---|---|
+| `GET /api/admin/agenda/bloqueos?desde=AAAA-MM-DD&hasta=AAAA-MM-DD` | Consulta días y horarios bloqueados dentro del rango. |
+| `POST /api/admin/agenda/dias-bloqueados` | Crea un cierre diario. Cuerpo: `{"fecha":"2030-06-03","motivo":"Festivo"}`. Responde `201` e incluye `citasCanceladas`. |
+| `DELETE /api/admin/agenda/dias-bloqueados/{fecha}` | Elimina el cierre diario. Responde `204`. |
+| `POST /api/admin/agenda/bloqueos-horarios` | Crea un bloqueo horario. Cuerpo: `{"fecha":"2030-06-03","horaInicio":"10:00","horaFin":"11:20","motivo":"Descanso"}`. Responde `201` e incluye `citasCanceladas`. |
+| `DELETE /api/admin/agenda/bloqueos-horarios/{id}` | Elimina el bloqueo horario. Responde `204`. |
+| `POST /api/admin/agenda/plantillas-mensuales` | Recibe `multipart/form-data` con el campo `archivo` (.xlsx). La hoja `Cierres` debe contener una fila por día del mes y una `X` en los días que se cierran. Sustituye los cierres diarios del mes, cancela las citas afectadas y conserva el archivo con su hash. |
+
+Los cambios de bloqueo y las cancelaciones solapadas se coordinan transaccionalmente con las reservas mediante el protocolo descrito en [contrato de citas y bloqueos](./contrato-citas-bloqueos.md). Las cancelaciones administrativas envían un correo en español tras el commit, siempre que se configure SMTP. La aplicación no envía correo antes de que la transacción se confirme.
+
+Para habilitar los avisos, configura `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD`, `SPRING_MAIL_FROM` y `SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH` en el entorno del backend. Firebase Authentication utiliza el idioma español para sus correos de verificación.
+
+### Usuarios
+
+| Método y ruta | Función |
+|---|---|
+| `PATCH /api/admin/usuarios/{id}/desactivacion` | Desactiva lógicamente a un usuario y libera su reserva de correo activa. No puede desactivarse a sí mismo. |
+| `PATCH /api/admin/usuarios/{id}/reactivacion` | Reactiva como `PENDIENTE`; el usuario debe completar de nuevo la verificación correspondiente. |
+| `DELETE /api/admin/usuarios/{id}` | Encola una eliminación de Firebase y responde `202` con el ID y estado `PENDIENTE`. No elimina Firebase dentro de la petición HTTP. |
+| `GET /api/admin/usuarios` | Lista clientes y su estado para el panel administrativo. |
+
+La eliminación se procesa de forma asíncrona con leases y reintentos. Tras completarse, la fila MySQL se anonimiza y las citas históricas se conservan. La política sobre citas futuras requiere una decisión de producto pendiente.

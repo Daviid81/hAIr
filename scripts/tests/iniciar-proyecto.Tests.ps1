@@ -8,7 +8,7 @@ $scriptAst = [System.Management.Automation.Language.Parser]::ParseFile(
 )
 
 Describe "iniciar-proyecto schema initialization" {
-    It "only imports the schema when explicitly requested" {
+    It "checks and initializes the database automatically during startup" {
         $parseErrors.Count | Should Be 0
 
         $calls = $scriptAst.FindAll({
@@ -18,13 +18,16 @@ Describe "iniciar-proyecto schema initialization" {
         }, $true)
 
         $calls.Count | Should Be 1
+        $conditionalAncestors = @()
         $ancestor = $calls[0].Parent
-        while ($null -ne $ancestor -and
-            $ancestor -isnot [System.Management.Automation.Language.IfStatementAst]) {
+        while ($null -ne $ancestor) {
+            if ($ancestor -is [System.Management.Automation.Language.IfStatementAst]) {
+                $conditionalAncestors += $ancestor
+            }
             $ancestor = $ancestor.Parent
         }
 
-        $ancestor | Should Not BeNullOrEmpty
-        $ancestor.Clauses[0].Item1.Extent.Text | Should Match '\$InstalarEsquema'
+        $conditionalAncestors.Count | Should Be 0
+        $scriptAst.Extent.Text | Should Not Match '\$InstalarEsquema'
     }
 }

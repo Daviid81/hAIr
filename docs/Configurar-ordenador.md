@@ -6,7 +6,7 @@ Antes de ejecutar el proyecto, es necesario tener instaladas las siguientes herr
 
 | Herramienta | Versión requerida |
 |---|---|
-| Java JDK | 21 |
+| Java JDK | 21 (LTS) |
 | Node.js | Versión LTS |
 | npm | Incluido con Node.js |
 | MySQL Server | Versión compatible con el proyecto |
@@ -42,11 +42,11 @@ hAIr/
 └── docs/
 ```
 
-## 3. Configurar Java 21
+## 3. Configurar Java 21 (LTS)
 
 ### 3.1. Instalar Java
 
-Descargar e instalar el JDK 21.
+Descargar e instalar el JDK 21 (por ejemplo, Eclipse Temurin 21).
 
 Se puede comprobar la instalación ejecutando:
 
@@ -55,6 +55,8 @@ java -version
 ```
 
 Debe aparecer una versión 21 de Java.
+
+El backend se compila con `--release 21`, por lo que se necesita un JDK 21 con `java.exe` y `javac.exe`.
 
 ### 3.2. Configurar JAVA_HOME en Windows
 
@@ -65,7 +67,7 @@ Primero, localizar la carpeta de instalación de Java.
 Por ejemplo:
 
 ```text
-C:\Program Files\Java\jdk-21
+C:\Program Files\Eclipse Adoptium\jdk-21
 ```
 
 La ruta puede variar dependiendo de dónde se haya instalado.
@@ -85,7 +87,7 @@ JAVA_HOME
 6. Como valor, introducir la ruta de instalación del JDK 21. Por ejemplo:
 
 ```text
-C:\Program Files\Java\jdk-21
+C:\Program Files\Eclipse Adoptium\jdk-21
 ```
 
 7. Aceptar los cambios.
@@ -103,7 +105,7 @@ C:\Program Files\Java\jdk-21
 También se puede configurar utilizando:
 
 ```cmd
-setx JAVA_HOME "C:\Program Files\Java\jdk-21"
+setx JAVA_HOME "C:\Program Files\Eclipse Adoptium\jdk-21"
 ```
 
 La ruta debe sustituirse por la instalación real de cada ordenador.
@@ -186,12 +188,13 @@ Para preparar una instalación nueva:
 
 1. Instalar MySQL Server.
 2. Iniciar el servicio de MySQL.
-3. Ejecutar `database/schema.sql`; este script crea y selecciona la base `hAIr`.
-4. Copiar `backend/.env.example` a `backend/.env` y rellenar las credenciales de conexión.
+3. Copiar `backend/.env.example` a `backend/.env` y rellenar las credenciales de conexión.
 
-El backend lee las variables desde `backend/.env` cuando se inicia con el script de Windows. También acepta un `.env` en la raíz como alternativa. En producción, configúralas directamente en el entorno del servicio.
+Al ejecutar `iniciar_proyecto.bat`, el lanzador comprueba si existe la base `hAIr`; si falta, crea la base y sus tablas desde `database/schema.sql`. El usuario configurado en `SPRING_DATASOURCE_USERNAME` debe tener permisos para crear bases de datos y tablas. Si `hAIr` ya existe, el lanzador no vuelve a ejecutar el esquema ni modifica sus tablas.
 
-No se deben subir contraseñas personales ni credenciales privadas al repositorio. Para migrar una tabla antigua, sigue la sección de base de datos de [`Configuracion-Firebase.md`](./Configuracion-Firebase.md).
+`database/schema.sql` es el esquema final (versión 3) y el único archivo SQL del proyecto. Se utiliza para instalaciones nuevas; no se aplica a una base existente ni se mantienen scripts de migración.
+
+El backend lee las variables desde `backend/.env` cuando se inicia con el script de Windows. También acepta un `.env` en la raíz como alternativa. En producción, configúralas directamente en el entorno del servicio. SMTP es opcional; configúralo en el entorno para enviar correos de cancelación. No se deben subir contraseñas personales ni credenciales privadas al repositorio. El backend iniciado por separado no crea ni importa el esquema; la comprobación automática corresponde al lanzador de proyecto.
 
 ## 6. Preparar el backend
 
@@ -231,7 +234,7 @@ Este comando descarga las dependencias necesarias, compila el proyecto y ejecuta
 
 ### 6.3. Arrancar Spring Boot
 
-Ejecutar `iniciar-backed.bat` desde el explorador o VS Code. El script comprueba JDK 21, carga las variables de entorno e inicia Spring Boot. El comando Maven directo de abajo no carga `.env`; úsalo solo si ya exportaste las variables de entorno en esa terminal.
+Ejecutar `iniciar_proyecto.bat` desde la raíz. El lanzador comprueba JDK 21, carga las variables de entorno e inicia Spring Boot y Vite. El comando Maven directo de abajo no carga `.env`; úsalo solo si ya exportaste las variables de entorno en esa terminal.
 
 ```cmd
 mvnw.cmd spring-boot:run
@@ -293,11 +296,11 @@ No cerrar esta terminal mientras se esté utilizando el frontend.
 
 ## 8. Ejecutar la aplicación
 
-En Windows, ejecutar `iniciar-proyecto.bat` desde la raíz para comprobar el entorno y abrir backend y frontend en terminales separadas. El frontend solo se abre cuando el backend responde correctamente. Si faltan Java 21 o Node.js LTS, el lanzador intenta instalarlos con `winget`; para instalar herramientas con winget puede ser necesario aceptar una solicitud de permisos.
+En Windows, ejecutar `iniciar_proyecto.bat` desde la raíz para comprobar el entorno y abrir backend y frontend en terminales separadas. El frontend solo se abre cuando el backend responde correctamente. Si faltan Java 21 o Node.js LTS, el lanzador intenta instalarlos con `winget`; para instalar herramientas con winget puede ser necesario aceptar una solicitud de permisos.
 
-El lanzador puede crear `backend/.env` y `frontend/.env.local` copiando sus plantillas cuando no exista una configuracion equivalente. Rellena las credenciales reales de MySQL y Firebase antes de usar la aplicacion; guarda el JSON de Firebase Admin fuera del repositorio. MySQL tambien debe tener la contrasena root inicial configurada. El lanzador inicia el servicio local si puede y solo importa `database/schema.sql` cuando la base `hAIr` aun no existe y dispone de credenciales para conectarse.
+El lanzador puede crear `backend/.env` y `frontend/.env.local` copiando sus plantillas cuando no exista una configuracion equivalente. Rellena las credenciales de MySQL y Firebase antes de usar la aplicacion; guarda el JSON de Firebase Admin fuera del repositorio. Para crear automáticamente una base ausente, el usuario MySQL configurado necesita permisos de creación; usa credenciales apropiadas para el entorno.
 
-Para iniciar solo un componente, siguen disponibles `iniciar-backend.bat` y `iniciar-frontend.bat` (tambien se conserva `iniciar-backed.bat` por compatibilidad).
+Ya no existen lanzadores separados: `iniciar_proyecto.bat` inicia los dos componentes.
 
 Una vez iniciados ambos procesos, abrir el navegador y acceder a:
 
@@ -318,13 +321,13 @@ El frontend realizará las peticiones HTTP necesarias al backend. Para probar re
 Ejemplo correcto:
 
 ```text
-C:\Program Files\Java\jdk-21
+C:\Program Files\Eclipse Adoptium\jdk-21
 ```
 
 Ejemplo incorrecto:
 
 ```text
-C:\Program Files\Java\jdk-21\bin
+C:\Program Files\Eclipse Adoptium\jdk-21\bin
 ```
 
 Después de modificar la variable, abrir una terminal nueva.
@@ -385,17 +388,13 @@ npm install
 git clone URL_DEL_REPOSITORIO
 
 # Arrancar backend y frontend en Windows
-iniciar-proyecto.bat
+iniciar_proyecto.bat
 ```
 
-Para el arranque individual:
+El único lanzador disponible es:
 
 ```bash
-# Backend: carga backend/.env (o .env en la raiz) y comprueba JDK 21
-iniciar-backend.bat
-
-# Frontend: Vite carga frontend/.env y frontend/.env.local
-iniciar-frontend.bat
+iniciar_proyecto.bat
 ```
 
-Con estos pasos, cada integrante podrá preparar su entorno local y ejecutar hAIr de manera independiente.
+Con este paso, cada integrante podrá preparar su entorno local y ejecutar hAIr de manera independiente.

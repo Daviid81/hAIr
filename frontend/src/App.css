@@ -84,6 +84,10 @@ main {
   gap: 12px;
 }
 
+.register-phone {
+  grid-column: 1 / -1;
+}
+
 .lb {
   display: block;
   margin-bottom: 4px;

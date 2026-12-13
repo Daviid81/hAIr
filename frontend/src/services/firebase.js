@@ -18,3 +18,4 @@ const firebaseApp = firebaseConfigured
   : null
 
 export const auth = firebaseApp ? getAuth(firebaseApp) : null
+if (auth) auth.languageCode = 'es'

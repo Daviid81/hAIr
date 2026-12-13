@@ -7,11 +7,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
 import java.net.URI;
+import java.net.http.HttpTimeoutException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -19,7 +19,6 @@ import java.time.Duration;
 
 /** Cliente REST de Gemini. La clave solo se lee de la configuración externa (variable de entorno). */
 @Component
-@Profile("ia-stub")
 public class GeminiClient {
 
     private static final Logger log = LoggerFactory.getLogger(GeminiClient.class);
@@ -35,7 +34,7 @@ public class GeminiClient {
                         @Value("${gemini.api-key}") String apiKey,
                         @Value("${gemini.model}") String model,
                         @Value("${gemini.base-url}") String baseUrl,
-                        @Value("${gemini.timeout-seconds:30}") int timeoutSeconds) {
+                        @Value("${gemini.timeout-seconds:90}") int timeoutSeconds) {
         this.mapper = mapper;
         this.apiKey = apiKey;
         this.model = model;
@@ -45,6 +44,11 @@ public class GeminiClient {
 
     /** Devuelve el nodo "content" de la primera respuesta del modelo, tal cual lo envía Gemini. */
     public JsonNode generate(String system, ArrayNode contents, ArrayNode declarations) {
+        if (apiKey.isBlank()) {
+            throw new AiUnavailableException(
+                    "El asistente no está configurado.", 60, AiUnavailableException.Tipo.CONFIGURACION);
+        }
+
         ObjectNode body = mapper.createObjectNode();
         body.putObject("systemInstruction").putArray("parts").addObject().put("text", system);
         body.set("contents", contents);
@@ -64,12 +68,14 @@ public class GeminiClient {
             response = send(request);
         }
         if (response.statusCode() == 429) {
-            throw new AiUnavailableException("Límite de uso de Gemini alcanzado", 60);
+            throw new AiUnavailableException(
+                    "Límite de uso de Gemini alcanzado", 60, AiUnavailableException.Tipo.LIMITE);
         }
         if (response.statusCode() >= 300) {
             // Solo se registra el estado: el cuerpo puede contener texto del cliente.
             log.error("Gemini respondió con estado {}", response.statusCode());
-            throw new AiUnavailableException("Gemini devolvió el estado " + response.statusCode(), 30);
+            throw new AiUnavailableException(
+                    "Gemini devolvió el estado " + response.statusCode(), 30, AiUnavailableException.Tipo.PROVEEDOR);
         }
         return extraerContenido(response.body());
     }
@@ -78,11 +84,18 @@ public class GeminiClient {
         try {
             return http.send(request, HttpResponse.BodyHandlers.ofString());
         } catch (IOException e) {
+            if (e instanceof HttpTimeoutException) {
+                log.warn("Se agotó el tiempo de espera al contactar con Gemini");
+                throw new AiUnavailableException(
+                        "Se agotó el tiempo de espera de Gemini", 30, AiUnavailableException.Tipo.TIEMPO_AGOTADO);
+            }
             log.error("Fallo de comunicación con Gemini: {}", e.getClass().getSimpleName());
-            throw new AiUnavailableException("No se pudo contactar con Gemini", 30);
+            throw new AiUnavailableException(
+                    "No se pudo contactar con Gemini", 30, AiUnavailableException.Tipo.CONEXION);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new AiUnavailableException("Llamada a Gemini interrumpida", 30);
+            throw new AiUnavailableException(
+                    "Llamada a Gemini interrumpida", 30, AiUnavailableException.Tipo.CONEXION);
         }
     }
 
@@ -100,11 +113,13 @@ public class GeminiClient {
             JsonNode content = candidato.path("content");
             if (!content.has("parts")) {
                 log.warn("Gemini sin contenido. finishReason={}", candidato.path("finishReason").asText("?"));
-                throw new AiUnavailableException("Respuesta vacía de Gemini", 30);
+                throw new AiUnavailableException(
+                        "Respuesta vacía de Gemini", 30, AiUnavailableException.Tipo.RESPUESTA_INVALIDA);
             }
             return content;
         } catch (IOException e) {
-            throw new AiUnavailableException("Respuesta de Gemini ilegible", 30);
+            throw new AiUnavailableException(
+                    "Respuesta de Gemini ilegible", 30, AiUnavailableException.Tipo.RESPUESTA_INVALIDA);
         }
     }
 }

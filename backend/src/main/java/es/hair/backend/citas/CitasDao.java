@@ -1,6 +1,7 @@
 package es.hair.backend.citas;
 
 import es.hair.backend.auth.exception.RepositorioException;
+import es.hair.backend.common.JsonSafeId;
 import org.springframework.stereotype.Repository;
 
 import java.sql.Connection;
@@ -29,7 +30,7 @@ public class CitasDao {
     public record BloqueoHorario(LocalDate fecha, LocalTime inicio, LocalTime fin) {
     }
 
-    public record CitaFila(long id, LocalDateTime inicio, LocalDateTime fin, String estado) {
+    public record CitaFila(Long id, LocalDateTime inicio, LocalDateTime fin, String estado) {
     }
 
     public Set<LocalDate> buscarDiasBloqueados(Connection connection, LocalDate desde, LocalDate hasta) {
@@ -156,6 +157,36 @@ public class CitasDao {
         }
     }
 
+    public Optional<CitaFila> buscarCitaDeUsuarioSinBloqueo(
+            Connection connection, long citaId, long usuarioId) {
+        String sql = """
+                SELECT id, inicio, fin, estado
+                FROM cita
+                WHERE id = ? AND usuario_id = ?
+                """;
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, citaId);
+            statement.setLong(2, usuarioId);
+            try (ResultSet result = statement.executeQuery()) {
+                return result.next() ? Optional.of(mapearCita(result)) : Optional.empty();
+            }
+        } catch (SQLException e) {
+            throw new RepositorioException("No se pudo consultar la fecha de la cita", e);
+        }
+    }
+
+    public boolean bloquearUsuario(Connection connection, long usuarioId) {
+        String sql = "SELECT id FROM usuario WHERE id = ? FOR UPDATE";
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, usuarioId);
+            try (ResultSet result = statement.executeQuery()) {
+                return result.next();
+            }
+        } catch (SQLException e) {
+            throw new RepositorioException("No se pudo bloquear el usuario para la operación de citas", e);
+        }
+    }
+
     public List<CitaFila> buscarCitasDeUsuario(Connection connection, long usuarioId) {
         // Se leen todas las citas propias para separar la futura actual del historial, incluidas canceladas.
         String sql = """
@@ -195,7 +226,7 @@ public class CitasDao {
                 if (!keys.next()) {
                     throw new RepositorioException("La base de datos no devolvió el id de la cita");
                 }
-                return keys.getLong(1);
+                return JsonSafeId.require(keys.getLong(1));
             }
         } catch (SQLException e) {
             throw new RepositorioException("No se pudo guardar la cita", e);
@@ -218,37 +249,9 @@ public class CitasDao {
         }
     }
 
-    public boolean adquirirBloqueoReserva(Connection connection, String nombre) {
-        // El bloqueo asesorado serializa reservas del mismo cliente y del mismo hueco entre instancias del backend.
-        String sql = "SELECT GET_LOCK(?, 10)";
-        try (PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, nombre);
-            try (ResultSet result = statement.executeQuery()) {
-                return result.next() && result.getInt(1) == 1;
-            }
-        } catch (SQLException e) {
-            throw new RepositorioException("No se pudo bloquear temporalmente la reserva", e);
-        }
-    }
-
-    public void liberarBloqueoReserva(Connection connection, String nombre) {
-        // Se libera cada bloqueo asesorado tras confirmar o revertir la transacción.
-        String sql = "SELECT RELEASE_LOCK(?)";
-        try (PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, nombre);
-            try (ResultSet result = statement.executeQuery()) {
-                if (!result.next() || result.getInt(1) != 1) {
-                    throw new RepositorioException("No se pudo liberar el bloqueo temporal de la reserva");
-                }
-            }
-        } catch (SQLException e) {
-            throw new RepositorioException("No se pudo liberar el bloqueo temporal de la reserva", e);
-        }
-    }
-
     private CitaFila mapearCita(ResultSet result) throws SQLException {
         return new CitaFila(
-                result.getLong("id"),
+                JsonSafeId.require(result.getLong("id")),
                 result.getObject("inicio", LocalDateTime.class),
                 result.getObject("fin", LocalDateTime.class),
                 result.getString("estado"));

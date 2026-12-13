@@ -1,15 +1,15 @@
 :root,
 :root[data-theme="light"] {
-  --bg: #f8fafc;
-  --sf: #fff;
-  --sf2: #f1f5f9;
-  --bd: #e2e8f0;
-  --tx: #0f172a;
-  --mu: #475569;
-  --ac: #b45309;
-  --on: #fff;
-  --ok: #047857;
-  --bad: #be123c;
+  --bg: #f5f0e8;
+  --sf: #fffdfa;
+  --sf2: #efe7dc;
+  --bd: #d8cbbb;
+  --tx: #29231e;
+  --mu: #6e6255;
+  --ac: #9a5524;
+  --on: #fffaf3;
+  --ok: #28765a;
+  --bad: #b23a48;
   color-scheme: light;
   box-sizing: border-box;
   padding-top: env(safe-area-inset-top, 0px);

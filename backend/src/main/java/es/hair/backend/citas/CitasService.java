@@ -7,10 +7,12 @@ import es.hair.backend.citas.CitasDao.IntervaloCita;
 import es.hair.backend.citas.CitasDtos.CitaResponse;
 import es.hair.backend.citas.CitasDtos.MisCitasResponse;
 import es.hair.backend.citas.CitasDtos.ReservaRequest;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import es.hair.backend.citas.dao.AgendaDiaLockDao;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.datasource.DataSourceUtils;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
@@ -19,7 +21,6 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
-import java.time.OffsetDateTime;
 import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -31,16 +32,17 @@ import java.util.Set;
 @Service
 public class CitasService {
 
-    private static final Logger log = LoggerFactory.getLogger(CitasService.class);
     private static final ZoneId ZONA = ZoneId.of("Europe/Madrid");
 
     private final DataSource dataSource;
     private final CitasDao citas;
+    private final AgendaDiaLockDao agendaLocks;
     private final Clock clock;
 
-    public CitasService(DataSource dataSource, CitasDao citas, Clock clock) {
+    public CitasService(DataSource dataSource, CitasDao citas, AgendaDiaLockDao agendaLocks, Clock clock) {
         this.dataSource = dataSource;
         this.citas = citas;
+        this.agendaLocks = agendaLocks;
         this.clock = clock;
     }
 
@@ -111,12 +113,14 @@ public class CitasService {
         });
     }
 
+    @Transactional
     public CitaResponse reservar(long usuarioId, ReservaRequest request) {
         LocalDateTime inicio = request.fecha().atTime(request.hora());
-        List<String> bloqueos = List.of(
-                "hair:reserva:usuario:" + usuarioId,
-                "hair:reserva:hueco:" + inicio);
-        return enTransaccion(bloqueos, connection -> {
+        return enTransaccion(connection -> {
+            agendaLocks.bloquearFechas(List.of(request.fecha()));
+            if (!citas.bloquearUsuario(connection, usuarioId)) {
+                throw new CitasException(HttpStatus.FORBIDDEN, "La cuenta de usuario ya no está disponible.");
+            }
             LocalDateTime ahora = ahora();
             if (!inicio.isAfter(ahora)) {
                 throw new CitasException(HttpStatus.BAD_REQUEST, "No se puede reservar un hueco que ya ha pasado.");
@@ -135,11 +139,23 @@ public class CitasService {
         });
     }
 
+    @Transactional
     public CitaResponse cancelar(long usuarioId, long citaId) {
-        return enTransaccion(List.of(), connection -> {
+        return enTransaccion(connection -> {
+            CitaFila preliminar = citas.buscarCitaDeUsuarioSinBloqueo(connection, citaId, usuarioId)
+                    .orElseThrow(() -> new CitasException(HttpStatus.NOT_FOUND,
+                            "No se encontró una cita con ese identificador para tu cuenta."));
+            agendaLocks.bloquearFechas(List.of(preliminar.inicio().toLocalDate()));
+            if (!citas.bloquearUsuario(connection, usuarioId)) {
+                throw new CitasException(HttpStatus.FORBIDDEN, "La cuenta de usuario ya no está disponible.");
+            }
             CitaFila cita = citas.buscarCitaDeUsuario(connection, citaId, usuarioId)
                     .orElseThrow(() -> new CitasException(HttpStatus.NOT_FOUND,
                             "No se encontró una cita con ese identificador para tu cuenta."));
+            if (!cita.inicio().toLocalDate().equals(preliminar.inicio().toLocalDate())) {
+                throw new CitasException(HttpStatus.CONFLICT,
+                        "La cita cambió de fecha durante la operación. Vuelve a intentarlo.");
+            }
             if (!cita.estado().equals("CONFIRMADA")) {
                 throw new CitasException(HttpStatus.CONFLICT, "La cita ya no está confirmada.");
             }
@@ -207,61 +223,29 @@ public class CitasService {
     }
 
     private <T> T conConexion(Trabajo<T> trabajo) {
-        try (Connection connection = dataSource.getConnection()) {
+        Connection connection = DataSourceUtils.getConnection(dataSource);
+        try {
             return trabajo.ejecutar(connection);
         } catch (SQLException e) {
             throw new RepositorioException("No se pudo completar la consulta de citas", e);
+        } finally {
+            DataSourceUtils.releaseConnection(connection, dataSource);
         }
     }
 
-    private <T> T enTransaccion(List<String> nombresBloqueo, Trabajo<T> trabajo) {
-        try (Connection connection = dataSource.getConnection()) {
-            connection.setAutoCommit(false);
-            List<String> bloqueosAdquiridos = new ArrayList<>();
-            try {
-                for (String nombre : nombresBloqueo.stream().sorted().toList()) {
-                    if (!citas.adquirirBloqueoReserva(connection, nombre)) {
-                        throw new CitasException(HttpStatus.CONFLICT,
-                                "Hay otra operación de reserva en curso. Inténtalo de nuevo.");
-                    }
-                    bloqueosAdquiridos.add(nombre);
-                }
-                T resultado = trabajo.ejecutar(connection);
-                connection.commit();
-                return resultado;
-            } catch (RuntimeException | SQLException e) {
-                try {
-                    connection.rollback();
-                } catch (SQLException rollbackError) {
-                    e.addSuppressed(rollbackError);
-                    log.error("No se pudo revertir la transacción de citas", rollbackError);
-                }
-                if (e instanceof RuntimeException runtimeException) {
-                    throw runtimeException;
-                }
-                throw new RepositorioException("No se pudo completar la operación de citas", e);
-            } finally {
-                liberarBloqueos(connection, bloqueosAdquiridos);
-            }
+    private <T> T enTransaccion(Trabajo<T> trabajo) {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()
+                || !TransactionSynchronizationManager.isSynchronizationActive()) {
+            throw new IllegalStateException("La operación de citas requiere una transacción Spring activa");
+        }
+
+        Connection connection = DataSourceUtils.getConnection(dataSource);
+        try {
+            return trabajo.ejecutar(connection);
         } catch (SQLException e) {
-            throw new RepositorioException("No se pudo abrir la transacción de citas", e);
-        }
-    }
-
-    private void liberarBloqueos(Connection connection, List<String> bloqueos) {
-        for (int i = bloqueos.size() - 1; i >= 0; i--) {
-            String nombre = bloqueos.get(i);
-            try {
-                citas.liberarBloqueoReserva(connection, nombre);
-            } catch (RepositorioException e) {
-                log.error("No se pudo liberar el bloqueo asesorado {}", nombre, e);
-                try {
-                    connection.abort(Runnable::run);
-                } catch (SQLException abortError) {
-                    e.addSuppressed(abortError);
-                }
-                throw e;
-            }
+            throw new RepositorioException("No se pudo completar la operación de citas", e);
+        } finally {
+            DataSourceUtils.releaseConnection(connection, dataSource);
         }
     }
 

@@ -1,17 +1,21 @@
 package es.hair.backend.citas;
 
+import com.zaxxer.hikari.HikariDataSource;
 import es.hair.backend.citas.CitasDao.CitaFila;
 import es.hair.backend.citas.CitasDtos.CitaResponse;
 import es.hair.backend.citas.CitasDtos.ReservaRequest;
+import es.hair.backend.citas.dao.AgendaDiaLockDao;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
-import javax.sql.DataSource;
 import java.sql.Connection;
+import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -22,13 +26,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -40,25 +43,30 @@ class CitasServiceTest {
     private static final LocalDate DOMINGO = LocalDate.of(2030, 6, 9);
 
     @Mock
-    private DataSource dataSource;
+    private HikariDataSource dataSource;
     @Mock
     private CitasDao citasDao;
+    @Mock
+    private AgendaDiaLockDao agendaLockDao;
     @Mock
     private Connection connection;
 
     private CitasService service;
+    private TransactionTemplate transactionTemplate;
 
     @BeforeEach
-    void setUp() throws Exception {
-        when(dataSource.getConnection()).thenReturn(connection);
+    void setUp() {
+        transactionTemplate = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
         service = new CitasService(
                 dataSource,
                 citasDao,
+                agendaLockDao,
                 Clock.fixed(Instant.parse("2026-12-05T11:00:00Z"), ZONA));
     }
 
     @Test
     void finDeSemanaSinPlantillaMensualSeMantieneCerrado() {
+        prepararConexion();
         when(citasDao.buscarDiasBloqueados(connection, DOMINGO, DOMINGO)).thenReturn(Set.of());
         when(citasDao.existeArchivoBloqueo(connection, YearMonth.from(DOMINGO))).thenReturn(false);
 
@@ -69,6 +77,7 @@ class CitasServiceTest {
 
     @Test
     void diaBloqueadoSeCierraAntesDeComprobarLaPlantilla() {
+        prepararConexion();
         when(citasDao.buscarDiasBloqueados(connection, DOMINGO, DOMINGO)).thenReturn(Set.of(DOMINGO));
 
         assertEquals(List.of(), service.huecosDisponibles(DOMINGO));
@@ -77,6 +86,7 @@ class CitasServiceTest {
 
     @Test
     void finDeSemanaConPlantillaSeAbreSiHayHuecos() {
+        prepararConexion();
         when(citasDao.buscarDiasBloqueados(connection, DOMINGO, DOMINGO)).thenReturn(Set.of());
         when(citasDao.existeArchivoBloqueo(connection, YearMonth.from(DOMINGO))).thenReturn(true);
         when(citasDao.buscarBloqueosHorario(connection, DOMINGO, DOMINGO)).thenReturn(Map.of());
@@ -88,7 +98,7 @@ class CitasServiceTest {
 
     @Test
     void reservaRevalidaDisponibilidadYGuardaUnaCitaConfirmada() throws Exception {
-        when(citasDao.adquirirBloqueoReserva(eq(connection), anyString())).thenReturn(true);
+        prepararTransaccion();
         when(citasDao.existeCitaFuturaConfirmada(eq(connection), eq(7L), org.mockito.ArgumentMatchers.any()))
                 .thenReturn(false);
         when(citasDao.buscarDiasBloqueados(connection, LUNES, LUNES)).thenReturn(Set.of());
@@ -98,57 +108,93 @@ class CitasServiceTest {
         when(citasDao.insertarCita(connection, 7L, LUNES.atTime(10, 0), LUNES.atTime(10, 40)))
                 .thenReturn(41L);
 
-        CitaResponse result = service.reservar(7L, new ReservaRequest(LUNES, LocalTime.of(10, 0)));
+        CitaResponse result = enTransaccion(
+                () -> service.reservar(7L, new ReservaRequest(LUNES, LocalTime.of(10, 0))));
 
         assertEquals(41L, result.id());
         assertEquals("CONFIRMADA", result.estado());
         verify(connection).commit();
-        verify(citasDao, times(2)).liberarBloqueoReserva(eq(connection), anyString());
+        verify(agendaLockDao).bloquearFechas(List.of(LUNES));
+        verify(citasDao).bloquearUsuario(connection, 7L);
     }
 
     @Test
     void impideSegundaCitaFuturaDelMismoCliente() throws Exception {
-        when(citasDao.adquirirBloqueoReserva(eq(connection), anyString())).thenReturn(true);
+        prepararTransaccion();
         when(citasDao.existeCitaFuturaConfirmada(eq(connection), eq(7L), org.mockito.ArgumentMatchers.any()))
                 .thenReturn(true);
 
         CitasException exception = assertThrows(CitasException.class,
-                () -> service.reservar(7L, new ReservaRequest(LUNES, LocalTime.of(10, 0))));
+                () -> enTransaccion(
+                        () -> service.reservar(7L, new ReservaRequest(LUNES, LocalTime.of(10, 0)))));
 
         assertEquals(HttpStatus.CONFLICT, exception.status());
         verify(citasDao, never()).insertarCita(
                 eq(connection), eq(7L), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
         verify(connection).rollback();
+        verify(agendaLockDao).bloquearFechas(List.of(LUNES));
+        verify(citasDao).bloquearUsuario(connection, 7L);
     }
 
     @Test
     void cancelacionMarcaLaCitaComoCanceladaSinBorrarla() throws Exception {
+        prepararTransaccion();
         LocalDate fecha = LocalDate.of(2026, 12, 10);
-        CitaFila fila = new CitaFila(31, fecha.atTime(10, 0), fecha.atTime(10, 40), "CONFIRMADA");
+        CitaFila fila = new CitaFila(31L, fecha.atTime(10, 0), fecha.atTime(10, 40), "CONFIRMADA");
+        when(citasDao.buscarCitaDeUsuarioSinBloqueo(connection, 31, 7)).thenReturn(Optional.of(fila));
         when(citasDao.buscarCitaDeUsuario(connection, 31, 7)).thenReturn(Optional.of(fila));
         when(citasDao.cancelarCita(connection, 31, 7)).thenReturn(1);
 
-        CitaResponse result = service.cancelar(7, 31);
+        CitaResponse result = enTransaccion(() -> service.cancelar(7, 31));
 
         assertEquals("CANCELADA", result.estado());
         verify(citasDao).cancelarCita(connection, 31, 7);
+        verify(agendaLockDao).bloquearFechas(List.of(fecha));
+        verify(citasDao).bloquearUsuario(connection, 7L);
         verify(connection).commit();
     }
 
     @Test
     void rechazaLaCancelacionDespuesDelLimiteDeLas2359DelPenultimoDia() throws Exception {
+        prepararTransaccion();
         LocalDate fecha = LocalDate.of(2026, 12, 7);
-        CitaFila fila = new CitaFila(31, fecha.atTime(10, 0), fecha.atTime(10, 40), "CONFIRMADA");
+        CitaFila fila = new CitaFila(31L, fecha.atTime(10, 0), fecha.atTime(10, 40), "CONFIRMADA");
+        when(citasDao.buscarCitaDeUsuarioSinBloqueo(connection, 31, 7)).thenReturn(Optional.of(fila));
         when(citasDao.buscarCitaDeUsuario(connection, 31, 7)).thenReturn(Optional.of(fila));
         CitasService servicioTarde = new CitasService(
                 dataSource,
                 citasDao,
+                agendaLockDao,
                 Clock.fixed(Instant.parse("2026-12-06T12:00:00Z"), ZONA));
 
-        CitasException exception = assertThrows(CitasException.class, () -> servicioTarde.cancelar(7, 31));
+        CitasException exception = assertThrows(CitasException.class,
+                () -> enTransaccion(() -> servicioTarde.cancelar(7, 31)));
 
         assertEquals(HttpStatus.CONFLICT, exception.status());
         verify(citasDao, never()).cancelarCita(connection, 31, 7);
         verify(connection).rollback();
     }
+
+    private <T> T enTransaccion(Supplier<T> operacion) {
+        return transactionTemplate.execute(status -> operacion.get());
+    }
+
+    private void prepararConexion() {
+        try {
+            when(dataSource.getConnection()).thenReturn(connection);
+        } catch (SQLException e) {
+            throw new AssertionError("No se pudo configurar la conexión de prueba", e);
+        }
+    }
+
+    private void prepararTransaccion() {
+        prepararConexion();
+        when(citasDao.bloquearUsuario(connection, 7L)).thenReturn(true);
+        try {
+            when(connection.getAutoCommit()).thenReturn(true);
+        } catch (SQLException e) {
+            throw new AssertionError("No se pudo configurar la transacción de prueba", e);
+        }
+    }
+
 }

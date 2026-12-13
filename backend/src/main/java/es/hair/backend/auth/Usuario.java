@@ -3,13 +3,17 @@ package es.hair.backend.auth;
 import java.time.LocalDateTime;
 
 public record Usuario(
-        long id,
+        Long id,
         String firebaseUid,
         String nombre,
         String apellidos,
         String email,
         String telefono,
         Rol rol,
-        boolean activo,
+        EstadoUsuario estado,
         LocalDateTime createdAt) {
+
+    public boolean activo() {
+        return estado == EstadoUsuario.ACTIVO;
+    }
 }

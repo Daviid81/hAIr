@@ -1,4 +1,4 @@
-package es.hair.backend.citas;
+package es.hair.backend.citas.dao;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;

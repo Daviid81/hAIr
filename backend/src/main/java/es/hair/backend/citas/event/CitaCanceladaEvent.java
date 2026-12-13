@@ -1,4 +1,4 @@
-package es.hair.backend.citas;
+package es.hair.backend.citas.event;
 
 import java.time.LocalDateTime;
 

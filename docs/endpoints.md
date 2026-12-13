@@ -113,6 +113,8 @@ Todas las rutas `/api/admin/**` requieren un ID token válido de Firebase cuyo u
 | `DELETE /api/admin/agenda/bloqueos-horarios/{id}` | Elimina el bloqueo horario. Responde `204`. |
 | `POST /api/admin/agenda/plantillas-mensuales` | Recibe `multipart/form-data` con el campo `archivo` (.xlsx). La hoja `Cierres` debe contener una fila por día del mes y una `X` en los días que se cierran. Sustituye los cierres diarios del mes, cancela las citas afectadas y conserva el archivo con su hash. |
 
+Las respuestas de creación de bloqueos y de importación de plantillas incluyen `citasCanceladasDetalle`: una lista con el nombre, apellidos, fecha y hora de cada cita cancelada.
+
 Los cambios de bloqueo y las cancelaciones solapadas se coordinan transaccionalmente con las reservas mediante el protocolo descrito en [contrato de citas y bloqueos](./contrato-citas-bloqueos.md). Las cancelaciones administrativas envían un correo en español tras el commit, siempre que se configure SMTP. La aplicación no envía correo antes de que la transacción se confirme.
 
 Para habilitar los avisos, configura `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD`, `SPRING_MAIL_FROM` y `SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH` en el entorno del backend. Firebase Authentication utiliza el idioma español para sus correos de verificación.
@@ -124,7 +126,8 @@ Para habilitar los avisos, configura `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, `SP
 | `PATCH /api/admin/usuarios/{id}/desactivacion` | Desactiva lógicamente a un usuario y libera su reserva de correo activa. No puede desactivarse a sí mismo. |
 | `PATCH /api/admin/usuarios/{id}/reactivacion` | Reactiva como `PENDIENTE`; el usuario debe completar de nuevo la verificación correspondiente. |
 | `DELETE /api/admin/usuarios/{id}` | Encola una eliminación de Firebase y responde `202` con el ID y estado `PENDIENTE`. No elimina Firebase dentro de la petición HTTP. |
-| `GET /api/admin/usuarios` | Lista clientes y su estado para el panel administrativo. |
+| `GET /api/admin/usuarios?page=0&size=10&search=ana&estado=ACTIVO` | Devuelve una página de clientes desde la base de datos. `page` empieza en 0, `size` admite 1–100, `search` busca en nombre, apellidos, correo y teléfono; `estado` es opcional. Responde con `content`, `page`, `size`, `totalElements` y `totalPages`. |
+| `GET /api/admin/usuarios/{id}/citas` | Devuelve la próxima cita confirmada en `actual` y las citas restantes, incluidas las canceladas, en `historial`. Solo admite IDs de clientes. |
 | `GET /api/admin/estadisticas?periodo=mes` | Devuelve ingresos estimados, crecimiento de la base de usuarios frente al inicio del período y citas completadas por mes. `periodo` admite `mes`, `trimestre` o `ano`. |
 
 La eliminación se procesa de forma asíncrona con leases y reintentos; las cuentas con eliminación en curso dejan de aparecer en la lista. Tras completarse, la fila MySQL se anonimiza y las citas históricas se conservan. Los ingresos estimados consideran cada cita `CONFIRMADA` del período seleccionado a 7 €; las citas completadas se calculan como confirmadas con fecha de inicio pasada.

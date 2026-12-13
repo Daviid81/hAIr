@@ -1,16 +1,20 @@
 package es.hair.backend.auth;
 
 import es.hair.backend.auth.dto.UsuarioAdminResponse;
+import es.hair.backend.auth.dto.PaginaUsuariosAdminResponse;
 import es.hair.backend.citas.CitasException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 
 @Service
 public class UsuarioAdministracionService {
+
+    private static final int TAMANO_PAGINA_MAXIMO = 100;
 
     private final UsuarioDao usuarioDao;
     private final ReservaCorreoDao reservaCorreoDao;
@@ -26,10 +30,50 @@ public class UsuarioAdministracionService {
     }
 
     @Transactional(readOnly = true)
-    public List<UsuarioAdminResponse> listarClientes() {
-        return usuarioDao.buscarClientesParaAdministracion().stream()
+    public PaginaUsuariosAdminResponse listarClientes(
+            int pagina, int tamano, String busqueda, EstadoUsuario estado) {
+        if (pagina < 0) {
+            throw new CitasException(HttpStatus.BAD_REQUEST, "La página no puede ser negativa.");
+        }
+        if (tamano < 1 || tamano > TAMANO_PAGINA_MAXIMO) {
+            throw new CitasException(HttpStatus.BAD_REQUEST,
+                    "El tamaño de página debe estar entre 1 y " + TAMANO_PAGINA_MAXIMO + ".");
+        }
+
+        String criterio = busqueda == null ? "" : busqueda.strip().toLowerCase(Locale.ROOT);
+        if (criterio.length() > 100) {
+            throw new CitasException(HttpStatus.BAD_REQUEST,
+                    "La búsqueda no puede superar los 100 caracteres.");
+        }
+
+        try {
+            Math.multiplyExact(pagina, tamano);
+        } catch (ArithmeticException e) {
+            throw new CitasException(HttpStatus.BAD_REQUEST, "La página solicitada está fuera de rango.");
+        }
+
+        long total = usuarioDao.contarClientesParaAdministracion(criterio, estado);
+        long paginas = total == 0 ? 0 : (total - 1) / tamano + 1;
+        int paginaEfectiva = paginas == 0
+                ? 0
+                : Math.toIntExact(Math.min((long) pagina, paginas - 1));
+        int offsetEfectivo = Math.multiplyExact(paginaEfectiva, tamano);
+        List<UsuarioAdminResponse> contenido = total == 0
+                ? List.of()
+                : usuarioDao.buscarClientesParaAdministracion(
+                        criterio, estado, tamano, offsetEfectivo).stream()
                 .map(UsuarioAdminResponse::desde)
                 .toList();
+        return new PaginaUsuariosAdminResponse(contenido, paginaEfectiva, tamano, total, paginas);
+    }
+
+    @Transactional(readOnly = true)
+    public UsuarioAdminResponse consultarCliente(Long usuarioId) {
+        Usuario cliente = usuarioDao.buscarPorId(Objects.requireNonNull(usuarioId))
+                .filter(usuario -> usuario.rol() == Rol.CLIENTE)
+                .orElseThrow(() -> new CitasException(
+                        HttpStatus.NOT_FOUND, "No se encontró el cliente."));
+        return UsuarioAdminResponse.desde(cliente);
     }
 
     @Transactional

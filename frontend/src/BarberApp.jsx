@@ -5,6 +5,7 @@ import {
   cancelarCitaAdmin,
   consultarBloqueosAdmin,
   consultarCitasAdmin,
+  consultarCitasClienteAdmin,
   consultarEstadisticasAdmin,
   consultarUsuariosAdmin,
   crearCitaAdmin,
@@ -20,6 +21,7 @@ import './BarberApp.css'
 
 const ZONA = 'Europe/Madrid'
 const TRAMOS = [600, 640, 680, 720, 760, 930, 970, 1010, 1050, 1090, 1130]
+const CLIENTES_POR_PAGINA = 10
 
 function escaparXml(value) {
   return String(value)
@@ -159,6 +161,19 @@ function formatoDia(fecha) {
   return texto.charAt(0).toUpperCase() + texto.slice(1)
 }
 
+function formatoFechaHoraCita(value) {
+  return new Intl.DateTimeFormat('es-ES', {
+    timeZone: ZONA,
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(new Date(value))
+}
+
 function formatoMes(fecha) {
   const texto = fecha.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' })
   return texto.charAt(0).toUpperCase() + texto.slice(1)
@@ -217,11 +232,43 @@ function minutosDeHora(value) {
   return hora * 60 + minuto
 }
 
+function textoCitaCancelada(cita) {
+  const nombre = [cita.nombre, cita.apellidos].filter(Boolean).join(' ') || 'Cliente'
+  const hora = cita.inicio
+    ? formatoHora(minutosDeIso(cita.inicio))
+    : formatoHora(minutosDeHora(cita.hora))
+  const fecha = cita.fecha
+    ? `${formatoDia(diaMediodia(cita.fecha))} de ${diaMediodia(cita.fecha).getFullYear()} · `
+    : ''
+  return `${nombre} · ${fecha}${hora}. El hueco quedará libre y se avisará al cliente por correo.`
+}
+
+function textoConfirmacionBloqueo(citas) {
+  const nombres = citas.slice(0, 3).map((cita) => {
+    const nombre = [cita.nombre, cita.apellidos].filter(Boolean).join(' ') || 'Cliente'
+    return `${nombre} · ${formatoHora(minutosDeIso(cita.inicio))}`
+  })
+  const restantes = citas.length - nombres.length
+  const otros = restantes > 0
+    ? ` y ${restantes} ${restantes === 1 ? 'cliente más' : 'clientes más'}`
+    : ''
+  const aviso = citas.length === 1
+    ? 'Se cancelará su cita y se le avisará por correo.'
+    : 'Se cancelarán sus citas y se les avisará a los clientes por correo.'
+  return `${nombres.join(', ')}${otros}. ${aviso}`
+}
+
 function BarberApp({ profile, onLogout, authError, onThemeChange }) {
   const [hoyIso] = useState(fechaMadrid)
   const [hoy] = useState(() => diaMediodia(hoyIso))
   const [ahora] = useState(() => new Date())
-  const [clientes, setClientes] = useState([])
+  const [clientesPagina, setClientesPagina] = useState([])
+  const [totalClientes, setTotalClientes] = useState(0)
+  const [totalPaginasClientes, setTotalPaginasClientes] = useState(0)
+  const [clienteSeleccionadoId, setClienteSeleccionadoId] = useState(null)
+  const [detalleCitasCliente, setDetalleCitasCliente] = useState(null)
+  const [cargandoDetalleCliente, setCargandoDetalleCliente] = useState(false)
+  const [errorDetalleCliente, setErrorDetalleCliente] = useState('')
   const [citas, setCitas] = useState([])
   const [diasBloqueados, setDiasBloqueados] = useState(new Map())
   const [bloqueos, setBloqueos] = useState([])
@@ -238,16 +285,17 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
   const [revision, setRevision] = useState(0)
   const [cargandoDia, setCargandoDia] = useState(true)
   const [cargandoMes, setCargandoMes] = useState(true)
-  const [cargandoClientes, setCargandoClientes] = useState(true)
+  const [cargandoClientes, setCargandoClientes] = useState(false)
   const [guardando, setGuardando] = useState(false)
   const [error, setError] = useState('')
   const [menuAbierto, setMenuAbierto] = useState(false)
   const [busquedaClientes, setBusquedaClientes] = useState('')
+  const [paginaClientes, setPaginaClientes] = useState(1)
   const [desdeBloqueo, setDesdeBloqueo] = useState(TRAMOS[0])
   const [hastaBloqueo, setHastaBloqueo] = useState(TRAMOS[TRAMOS.length - 1])
   const [motivoBloqueo, setMotivoBloqueo] = useState('Descanso')
   const [dialogo, setDialogo] = useState(null)
-  const [toast, setToast] = useState({ mensaje: '', tipo: '' })
+  const [toast, setToast] = useState({ mensaje: '', tipo: '', detalle: false })
   const [conflictoCita, setConflictoCita] = useState(null)
   const [subiendoPlantilla, setSubiendoPlantilla] = useState(false)
   const dialogoAbierto = dialogo !== null
@@ -320,23 +368,60 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
   }, [mesCalendario, revision])
 
   useEffect(() => {
+    if (tab !== 'clientes') return undefined
+
     let active = true
-    consultarUsuariosAdmin()
-      .then((users) => {
-        if (active) {
-          setClientes(users)
-        }
+    const timer = window.setTimeout(() => {
+      consultarUsuariosAdmin({
+        page: paginaClientes - 1,
+        size: CLIENTES_POR_PAGINA,
+        search: busquedaClientes,
+      })
+        .then((pagina) => {
+          if (!active) return
+          setClientesPagina(pagina.content)
+          setTotalClientes(pagina.totalElements)
+          setTotalPaginasClientes(pagina.totalPages)
+          if (paginaClientes !== pagina.page + 1) {
+            setPaginaClientes(pagina.page + 1)
+          }
+        })
+        .catch((requestError) => {
+          if (active) {
+            setTotalClientes(0)
+            setTotalPaginasClientes(0)
+            setError(requestError.message)
+          }
+        })
+        .finally(() => {
+          if (active) setCargandoClientes(false)
+        })
+    }, 200)
+
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
+  }, [tab, paginaClientes, busquedaClientes, revision])
+
+  useEffect(() => {
+    if (clienteSeleccionadoId === null) return undefined
+
+    let active = true
+    consultarCitasClienteAdmin(clienteSeleccionadoId)
+      .then((detalle) => {
+        if (active) setDetalleCitasCliente(detalle)
       })
       .catch((requestError) => {
-        if (active) setError(requestError.message)
+        if (active) setErrorDetalleCliente(requestError.message)
       })
       .finally(() => {
-        if (active) setCargandoClientes(false)
+        if (active) setCargandoDetalleCliente(false)
       })
     return () => {
       active = false
     }
-  }, [revision])
+  }, [clienteSeleccionadoId, revision])
 
   useEffect(() => {
     if (tab !== 'estadisticas') return undefined
@@ -395,19 +480,24 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
   }, [dialogoAbierto])
 
   useEffect(() => {
-    if (!toast.mensaje) return undefined
-    const timer = window.setTimeout(() => setToast({ mensaje: '', tipo: '' }), 2800)
+    if (!toast.mensaje || toast.detalle) return undefined
+    const timer = window.setTimeout(() => setToast({ mensaje: '', tipo: '', detalle: false }), 2800)
     return () => window.clearTimeout(timer)
   }, [toast])
 
-  function mostrarToast(mensaje, tipo = '') {
-    setToast({ mensaje, tipo })
+  function mostrarToast(mensaje, tipo = '', detalle = false) {
+    setToast({ mensaje, tipo, detalle })
   }
 
   function cambiarTab(nextTab) {
-    setTab(nextTab)
     setMenuAbierto(false)
+    if (nextTab === tab) return
+    setTab(nextTab)
     setError('')
+    if (nextTab === 'clientes' && tab !== 'clientes') {
+      setCargandoClientes(true)
+      setClientesPagina([])
+    }
     if (nextTab === 'estadisticas') {
       setCargandoEstadisticas(true)
       setErrorEstadisticas('')
@@ -419,6 +509,8 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
   }
 
   function seleccionarFecha(fecha) {
+    if (claveFecha(fecha) === claveFecha(fechaSeleccionada)) return
+
     setError('')
     setCargandoDia(true)
     setCitas([])
@@ -439,11 +531,14 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
     setError('')
     setCargandoDia(true)
     setCargandoMes(true)
-    setCargandoClientes(true)
+    if (tab === 'clientes') {
+      setCargandoClientes(true)
+      setClientesPagina([])
+    }
     setCitas([])
     setBloqueos([])
     setHuecosDisponibles(new Set())
-    setClientes([])
+    setClienteSeleccionadoId(null)
     if (tab === 'estadisticas') {
       setCargandoEstadisticas(true)
       setErrorEstadisticas('')
@@ -451,13 +546,25 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
     setRevision((actual) => actual + 1)
   }
 
+  function cambiarPaginaClientes(pagina) {
+    setCargandoClientes(true)
+    setClientesPagina([])
+    setPaginaClientes(pagina)
+    setClienteSeleccionadoId(null)
+    setDetalleCitasCliente(null)
+  }
+
+  function alternarDetalleCliente(clienteId) {
+    const nextId = clienteSeleccionadoId === String(clienteId) ? null : String(clienteId)
+    setClienteSeleccionadoId(nextId)
+    setDetalleCitasCliente(null)
+    setErrorDetalleCliente('')
+    setCargandoDetalleCliente(nextId !== null)
+  }
+
   function confirmarDialogo() {
     if (!dialogo) return
     void ejecutarOperacion(dialogo.onConfirm, dialogo.mensajeExito)
-  }
-
-  function clientePorId(id) {
-    return clientes.find((cliente) => Number(cliente.id) === Number(id))
   }
 
   function citaEn(fecha, tramo) {
@@ -487,7 +594,8 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
       const resultado = await peticion()
       refrescarDatos()
       setDialogo(null)
-      mostrarToast(typeof mensajeExito === 'function' ? mensajeExito(resultado) : mensajeExito)
+      const mensaje = typeof mensajeExito === 'function' ? mensajeExito(resultado) : mensajeExito
+      mostrarToast(mensaje, '', typeof mensaje === 'string' && mensaje.includes('\n'))
     } catch (requestError) {
       if (requestError.status === 409
           && requestError.data?.citaId
@@ -530,21 +638,22 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
       formatoHora(fin),
       motivo,
     )
-    const mensajeExito = (resultado) => resultado.citasCanceladas
-      ? `Bloqueo guardado. Se cancelaron ${resultado.citasCanceladas} cita(s).`
-      : 'Tramo bloqueado.'
+    const mensajeExito = (resultado) => {
+      if (!resultado.citasCanceladas) return 'Tramo bloqueado.'
+      const detalle = (resultado.citasCanceladasDetalle || []).map(textoCitaCancelada)
+      if (detalle.length) {
+        return `Bloqueo guardado. Se cancelaron ${resultado.citasCanceladas} cita(s):\n${detalle.join('\n')}`
+      }
+      return `Bloqueo guardado. Se cancelaron ${resultado.citasCanceladas} cita(s) y se avisará por correo a los clientes afectados.`
+    }
 
     if (!afectadas.length) {
       void ejecutarOperacion(request, mensajeExito)
       return
     }
-    const detalle = afectadas.map((cita) => {
-      const cliente = clientePorId(cita.usuarioId)
-      return `${cliente?.nombre || 'Cliente'} (${formatoHora(minutosDeIso(cita.inicio))})`
-    }).join(', ')
     setDialogo({
       title: 'Hay citas en este tramo',
-      text: `Se cancelarán: ${detalle}. Se enviará un aviso por correo a los clientes afectados si el SMTP está configurado.`,
+      text: textoConfirmacionBloqueo(afectadas),
       confirmText: 'Cancelar citas y bloquear',
       confirmStyle: 'd',
       onConfirm: request,
@@ -560,17 +669,37 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
     function DialogoCrearCita() {
       const [busqueda, setBusqueda] = useState(estadoInicial.busqueda)
       const [clienteSeleccionado, setClienteSeleccionado] = useState(estadoInicial.seleccionado)
+      const [clientesEncontrados, setClientesEncontrados] = useState([])
+      const [buscandoClientes, setBuscandoClientes] = useState(true)
+      const [errorBusqueda, setErrorBusqueda] = useState('')
 
-      const clientesEncontrados = clientes.filter((cliente) => {
-        if (cliente.estado !== 'ACTIVO') return false
-        const termino = busqueda.trim().toLowerCase()
-        if (!termino) return true
-        const telefono = (cliente.telefono || '').replace(/\s/g, '')
-        const terminoTelefono = termino.replace(/\s/g, '')
-        return cliente.nombre.toLowerCase().includes(termino)
-          || cliente.email.toLowerCase().includes(termino)
-          || telefono.includes(terminoTelefono)
-      }).slice(0, 6)
+      useEffect(() => {
+        let active = true
+        setBuscandoClientes(true)
+        setErrorBusqueda('')
+        const timer = window.setTimeout(() => {
+          consultarUsuariosAdmin({
+            page: 0,
+            size: 6,
+            search: busqueda,
+            estado: 'ACTIVO',
+          })
+            .then((pagina) => {
+              if (active) setClientesEncontrados(pagina.content)
+            })
+            .catch((requestError) => {
+              if (active) setErrorBusqueda(requestError.message)
+            })
+            .finally(() => {
+              if (active) setBuscandoClientes(false)
+            })
+        }, 200)
+
+        return () => {
+          active = false
+          window.clearTimeout(timer)
+        }
+      }, [busqueda])
 
       function elegirCliente(cliente) {
         seleccionado = cliente.id
@@ -583,12 +712,18 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
           <input
             aria-label="Buscar cliente"
             className="barber-input barber-create-search"
-            onChange={(event) => setBusqueda(event.target.value)}
+            onChange={(event) => {
+              seleccionado = null
+              setClienteSeleccionado(null)
+              setClientesEncontrados([])
+              setDialogo((actual) => actual ? { ...actual, confirmDisabled: true } : actual)
+              setBusqueda(event.target.value)
+            }}
             placeholder="Nombre, teléfono o correo…"
             type="search"
             value={busqueda}
           />
-          <div className="barber-client-results">
+          <div aria-live="polite" className="barber-client-results">
             {clientesEncontrados.map((cliente) => (
               <button
                 className={`barber-client-result ${clienteSeleccionado === cliente.id ? 'is-selected' : ''}`}
@@ -596,11 +731,14 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
                 onClick={() => elegirCliente(cliente)}
                 type="button"
               >
-                <strong>{cliente.nombre}</strong>
+                <strong>{cliente.nombre} {cliente.apellidos}</strong>
                 <small>{cliente.telefono} · {cliente.email}</small>
               </button>
             ))}
-            {!clientesEncontrados.length && <p>Ningún cliente coincide.</p>}
+            {buscandoClientes && <p role="status">Buscando clientes...</p>}
+            {errorBusqueda && <p role="alert">{errorBusqueda}</p>}
+            {!buscandoClientes && !errorBusqueda && !clientesEncontrados.length
+              && <p>Ningún cliente coincide.</p>}
           </div>
         </>
       )
@@ -626,10 +764,9 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
   }
 
   function cancelarCita(cita) {
-    const nombreCliente = clientePorId(cita.usuarioId)?.nombre || 'El cliente'
     setDialogo({
       title: '¿Cancelar la cita?',
-      text: `${nombreCliente} · ${formatoHora(minutosDeIso(cita.inicio))}. El hueco quedará libre y se avisará al cliente por correo si el SMTP está configurado.`,
+      text: textoCitaCancelada(cita),
       confirmText: 'Sí, cancelar',
       confirmStyle: 'd',
       onConfirm: () => cancelarCitaAdmin(cita.id),
@@ -699,8 +836,12 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
       const result = await importarPlantillaAdmin(file)
       setMesCalendario(new Date(result.anio, result.mes - 1, 1))
       refrescarDatos()
+      const detalles = (result.citasCanceladasDetalle || []).map(textoCitaCancelada)
+      const resumen = `Plantilla aplicada: ${result.diasBloqueados} días bloqueados y ${result.citasCanceladas} citas canceladas.`
       mostrarToast(
-        `Plantilla aplicada: ${result.diasBloqueados} días bloqueados y ${result.citasCanceladas} citas canceladas. Se avisará por correo si el SMTP está configurado.`,
+        detalles.length ? `${resumen}\n${detalles.join('\n')}` : resumen,
+        '',
+        detalles.length > 0,
       )
     } catch (requestError) {
       setError(requestError.message)
@@ -826,15 +967,19 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
           </button>
         )
       }
-      const cliente = cita ? clientePorId(cita.usuarioId) : null
       const informacion = cita
-        ? <><strong>{cliente?.nombre}</strong><small>{cliente?.telefono}</small></>
+        ? (
+          <>
+            <strong>{cita.nombre || 'Cliente'} {cita.apellidos || ''}</strong>
+            <small>{cita.telefono || 'Cita confirmada'}{cita.telefono ? ' · Cita confirmada' : ''}</small>
+          </>
+        )
         : bloqueo
           ? <><strong>🔒 {bloqueo.motivo}</strong><small>Tramo bloqueado</small></>
           : <span className="barber-free">{disponible ? 'Libre' : pasado ? 'Pasado' : 'No disponible'}</span>
 
       let candado = null
-      if (!pasado && (disponible || bloqueo || cita)) {
+      if (!pasado && (disponible || bloqueo)) {
         candado = (
           <button
             aria-label={`${bloqueo ? 'Desbloquear' : 'Bloquear'} tramo ${formatoHora(tramo)}`}
@@ -859,10 +1004,10 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
 
       return (
         <div className={`barber-row ${clase} ${pasado ? 'past' : ''}`} key={tramo}>
-          <span className="barber-time">{formatoHora(tramo)}</span>
+          <span className={`barber-time ${cita ? 'is-cita-time' : ''}`}>{formatoHora(tramo)}</span>
           <div className="barber-info">{informacion}</div>
-          {accion || <span />}
-          {candado || <span />}
+          {accion}
+          {candado}
         </div>
       )
     })
@@ -904,7 +1049,7 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
             value={clave}
           />
         </div>
-        {cargandoDia && <div className="barber-empty" role="status">Cargando agenda real...</div>}
+        {cargandoDia && <div className="barber-empty" role="status">Cargando citas...</div>}
         <div className="barber-summary">
           <span><strong>{citasDia}</strong> citas</span>
           <span><strong>{tramosBloqueados.length}</strong> bloqueados</span>
@@ -957,7 +1102,7 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
           >
             Bloquear tramo
           </button>
-          <p>Las citas afectadas se cancelarán y se avisará por correo si el SMTP está configurado.</p>
+          <p>Si el tramo tiene citas, se cancelarán y se avisará por correo a cada cliente.</p>
         </details>
         {filas}
       </>
@@ -1074,11 +1219,9 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
   }
 
   function vistaClientes() {
-    const termino = busquedaClientes.trim().toLowerCase()
-    const coincidentes = clientes.filter((cliente) => (
-      `${cliente.nombre} ${cliente.apellidos} ${cliente.email} ${cliente.telefono || ''}`
-        .toLowerCase().includes(termino)
-    ))
+    const totalPaginas = totalPaginasClientes
+    const paginaActual = Math.min(paginaClientes, Math.max(totalPaginas, 1))
+    const inicioPagina = (paginaActual - 1) * CLIENTES_POR_PAGINA
 
     return (
       <>
@@ -1086,47 +1229,131 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
           <input
             aria-label="Buscar cliente"
             className="barber-input"
-            onChange={(event) => setBusquedaClientes(event.target.value)}
+            onChange={(event) => {
+              setBusquedaClientes(event.target.value)
+              setPaginaClientes(1)
+              setCargandoClientes(true)
+              setClientesPagina([])
+              setClienteSeleccionadoId(null)
+            }}
             placeholder="Buscar cliente…"
             type="search"
             value={busquedaClientes}
           />
         </div>
         {cargandoClientes && <div className="barber-empty" role="status">Cargando clientes del backend...</div>}
-        {coincidentes.map((cliente) => (
-          <div className="barber-row barber-client-row" key={cliente.id}>
-            <div className="barber-info">
-              <strong>
-                {cliente.nombre} {cliente.apellidos}
-                {cliente.estado === 'INACTIVO' ? ' (desactivado)' : ''}
-                {cliente.estado === 'PENDIENTE' ? ' (pendiente de verificación)' : ''}
-              </strong>
-              <small>{cliente.telefono || 'Sin teléfono'} · {cliente.email}</small>
-            </div>
-            {cliente.estado === 'PENDIENTE' && (
+        {clientesPagina.map((cliente) => (
+          <div className="barber-client-entry" key={cliente.id}>
+            <div className={`barber-row barber-client-row ${clienteSeleccionadoId === String(cliente.id) ? 'is-selected' : ''}`}>
               <button
-                aria-label={`Eliminar a ${cliente.nombre} ${cliente.apellidos}`}
-                className="barber-small barber-danger"
-                disabled={guardando}
-                onClick={() => eliminarClientePendiente(cliente)}
+                aria-controls={clienteSeleccionadoId === String(cliente.id) ? `cliente-citas-${cliente.id}` : undefined}
+                aria-expanded={clienteSeleccionadoId === String(cliente.id)}
+                className="barber-client-select"
+                onClick={() => alternarDetalleCliente(cliente.id)}
                 type="button"
               >
-                Eliminar
+                <div className="barber-info">
+                  <strong>
+                    {cliente.nombre} {cliente.apellidos}
+                    {cliente.estado === 'INACTIVO' ? ' (desactivado)' : ''}
+                    {cliente.estado === 'PENDIENTE' ? ' (pendiente de verificación)' : ''}
+                  </strong>
+                  <small>{cliente.telefono || 'Sin teléfono'} · {cliente.email}</small>
+                </div>
               </button>
+              {cliente.estado === 'PENDIENTE' && (
+                <button
+                  aria-label={`Eliminar a ${cliente.nombre} ${cliente.apellidos}`}
+                  className="barber-small barber-danger"
+                  disabled={guardando}
+                  onClick={() => eliminarClientePendiente(cliente)}
+                  type="button"
+                >
+                  Eliminar
+                </button>
+              )}
+              <button
+                className={`barber-small ${cliente.estado === 'ACTIVO' ? 'barber-danger' : ''}`}
+                disabled={guardando || cliente.estado === 'PENDIENTE'}
+                onClick={() => desactivarCliente(cliente)}
+                type="button"
+              >
+                {cliente.estado === 'ACTIVO' ? 'Desactivar' : cliente.estado === 'INACTIVO' ? 'Reactivar' : 'Pendiente'}
+              </button>
+            </div>
+            {clienteSeleccionadoId === String(cliente.id) && (
+              <section
+                aria-label={`Citas de ${cliente.nombre} ${cliente.apellidos}`}
+                className="barber-client-details"
+                id={`cliente-citas-${cliente.id}`}
+              >
+                {cargandoDetalleCliente && <p className="barber-client-detail-status" role="status">Cargando citas...</p>}
+                {errorDetalleCliente && <p className="barber-client-detail-error" role="alert">{errorDetalleCliente}</p>}
+                {!cargandoDetalleCliente && !errorDetalleCliente && detalleCitasCliente && (
+                  <>
+                    <div className="barber-client-appointment-section">
+                      <h3>Cita actual</h3>
+                      {detalleCitasCliente.actual
+                        ? (
+                          <div className="barber-client-appointment">
+                            <strong>{formatoFechaHoraCita(detalleCitasCliente.actual.inicio)}</strong>
+                            <span>Confirmada</span>
+                          </div>
+                        )
+                        : <p className="barber-client-detail-status">No tiene ninguna cita futura confirmada.</p>}
+                    </div>
+                    <div className="barber-client-appointment-section">
+                      <h3>Historial</h3>
+                      {detalleCitasCliente.historial.length
+                        ? (
+                          <ul className="barber-client-history">
+                            {detalleCitasCliente.historial.map((cita) => (
+                              <li className="barber-client-appointment" key={cita.id}>
+                                <strong>{formatoFechaHoraCita(cita.inicio)}</strong>
+                                <span>{cita.estado === 'CANCELADA' ? 'Cancelada' : 'Confirmada'}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        )
+                        : <p className="barber-client-detail-status">Todavía no hay citas en su historial.</p>}
+                    </div>
+                  </>
+                )}
+              </section>
             )}
-            <button
-              className={`barber-small ${cliente.estado === 'ACTIVO' ? 'barber-danger' : ''}`}
-              disabled={guardando || cliente.estado === 'PENDIENTE'}
-              onClick={() => desactivarCliente(cliente)}
-              type="button"
-            >
-              {cliente.estado === 'ACTIVO' ? 'Desactivar' : cliente.estado === 'INACTIVO' ? 'Reactivar' : 'Pendiente'}
-            </button>
           </div>
         ))}
-        {!cargandoClientes && !coincidentes.length && (
+        {totalPaginas > 1 && !cargandoClientes && (
+          <nav aria-label="Paginación de clientes" className="barber-pagination">
+            <span className="barber-pagination-status">
+              Mostrando {inicioPagina + 1}–{Math.min(inicioPagina + clientesPagina.length, totalClientes)} de {totalClientes}
+            </span>
+            <div className="barber-pagination-controls">
+              <button
+                className="barber-small"
+                disabled={paginaActual === 1}
+                onClick={() => cambiarPaginaClientes(paginaActual - 1)}
+                type="button"
+              >
+                Anterior
+              </button>
+              <span aria-live="polite" className="barber-pagination-page">
+                Página {paginaActual} de {totalPaginas}
+              </span>
+              <button
+                className="barber-small"
+                disabled={paginaActual === totalPaginas}
+                onClick={() => cambiarPaginaClientes(paginaActual + 1)}
+                type="button"
+              >
+                Siguiente
+              </button>
+            </div>
+          </nav>
+        )}
+        {!cargandoClientes && !totalClientes && (
           <div className="barber-empty">
-            {clientes.length ? 'Ningún cliente coincide.' : 'No hay clientes registrados.'}
+            {busquedaClientes.trim() ? 'Ningún cliente coincide.' : 'No hay clientes registrados.'}
           </div>
         )}
       </>
@@ -1393,8 +1620,18 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
         </div>
       )}
       {toast.mensaje && (
-        <div className={`barber-toast ${toast.tipo === 'bad' ? 'bad' : ''}`} role="status">
+        <div className={`barber-toast ${toast.tipo === 'bad' ? 'bad' : ''} ${toast.detalle ? 'detailed' : ''}`} role="status">
           {toast.mensaje}
+          {toast.detalle && (
+            <button
+              aria-label="Cerrar detalles"
+              className="barber-toast-close"
+              onClick={() => setToast({ mensaje: '', tipo: '', detalle: false })}
+              type="button"
+            >
+              ×
+            </button>
+          )}
         </div>
       )}
     </div>

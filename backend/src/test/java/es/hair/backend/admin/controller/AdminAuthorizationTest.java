@@ -1,4 +1,4 @@
-package es.hair.backend.controller;
+package es.hair.backend.admin.controller;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;

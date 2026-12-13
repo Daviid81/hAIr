@@ -1,9 +1,11 @@
-package es.hair.backend.citas;
+package es.hair.backend.citas.controller;
 
 import es.hair.backend.auth.security.UsuarioAutenticado;
 import es.hair.backend.citas.CitasDtos.CitaResponse;
 import es.hair.backend.citas.CitasDtos.MisCitasResponse;
 import es.hair.backend.citas.CitasDtos.ReservaRequest;
+import es.hair.backend.citas.CitasException;
+import es.hair.backend.citas.CitasService;
 import jakarta.validation.Valid;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;

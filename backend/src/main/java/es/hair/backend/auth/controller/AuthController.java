@@ -1,4 +1,4 @@
-package es.hair.backend.controller;
+package es.hair.backend.auth.controller;
 
 import es.hair.backend.auth.AuthService;
 import es.hair.backend.auth.Rol;
@@ -7,7 +7,9 @@ import es.hair.backend.auth.dto.ActualizarPerfilRequest;
 import es.hair.backend.auth.dto.SolicitudEliminacionResponse;
 import es.hair.backend.auth.dto.UsuarioDto;
 import es.hair.backend.auth.security.UsuarioAutenticado;
+import es.hair.backend.citas.CitasException;
 import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -45,7 +47,7 @@ public class AuthController {
     public ResponseEntity<SolicitudEliminacionResponse> solicitarEliminacion(
             @AuthenticationPrincipal UsuarioAutenticado autenticado) {
         if (autenticado.rol() == Rol.ADMIN) {
-            throw new es.hair.backend.citas.CitasException(org.springframework.http.HttpStatus.BAD_REQUEST,
+            throw new CitasException(HttpStatus.BAD_REQUEST,
                     "Un administrador debe solicitar la eliminación mediante otro administrador.");
         }
         return ResponseEntity.accepted().body(eliminacion.solicitar(autenticado.id()));

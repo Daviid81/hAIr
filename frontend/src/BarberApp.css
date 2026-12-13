@@ -318,8 +318,10 @@
 }
 
 .barber-row.is-cita {
-  border-color: var(--ac);
-  background: var(--sf2);
+  grid-template-columns: 50px 1fr auto;
+  border-color: var(--bd);
+  background: var(--sf);
+  box-shadow: 0 2px 8px rgb(2 6 23 / 4%);
 }
 
 .barber-row.is-blocked {
@@ -335,6 +337,10 @@
   font-size: 14px;
   font-variant-numeric: tabular-nums;
   font-weight: 700;
+}
+
+.barber-time.is-cita-time {
+  color: var(--ok);
 }
 
 .barber-info {
@@ -539,111 +545,6 @@
   grid-template-columns: minmax(0, 1fr) auto auto;
 }
 
-.barber-create-search {
-  margin-top: 10px;
-}
-
-.barber-client-results {
-  display: grid;
-  max-height: 230px;
-  gap: 6px;
-  margin-top: 8px;
-  overflow-y: auto;
-}
-
-.barber-client-result {
-  min-height: 48px;
-  padding: 6px 12px;
-  border: 1px solid var(--bd);
-  border-radius: 12px;
-  background: var(--sf2);
-  color: var(--tx);
-  text-align: left;
-}
-
-.barber-client-result strong,
-.barber-client-result small {
-  display: block;
-}
-
-.barber-client-result strong {
-  font-size: 14px;
-}
-
-.barber-client-result small {
-  overflow-wrap: anywhere;
-  color: var(--mu);
-  font-size: 12px;
-}
-
-.barber-client-result.is-selected {
-  border-color: var(--ac);
-  box-shadow: inset 0 0 0 1px var(--ac);
-}
-
-.barber-overlay {
-  position: absolute;
-  z-index: 30;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  padding: 20px;
-  background: rgb(2 6 23 / 60%);
-}
-
-.barber-dialog {
-  width: 100%;
-  max-height: 100%;
-  padding: 20px;
-  overflow-y: auto;
-  border: 1px solid var(--bd);
-  border-radius: 20px;
-  background: var(--sf);
-  color: var(--tx);
-}
-
-.barber-dialog h2 {
-  margin: 0 0 6px;
-  font-size: 17px;
-}
-
-.barber-dialog p {
-  margin: 0;
-  color: var(--mu);
-}
-
-.barber-dialog-actions {
-  margin: 14px 0 0;
-}
-
-.barber-toast {
-  position: absolute;
-  z-index: 40;
-  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
-  left: 50%;
-  max-width: 92%;
-  padding: 10px 16px;
-  transform: translateX(-50%);
-  border-radius: 999px;
-  background: var(--ok);
-  color: var(--on);
-  font-size: 14px;
-  font-weight: 600;
-  opacity: 1;
-  text-align: center;
-  pointer-events: none;
-}
-
-.barber-toast.bad {
-  background: var(--bad);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .barber-tabs {
-    transition: none;
-  }
-}
-
 .barber-statistics {
   display: grid;
   gap: 12px;
@@ -818,4 +719,239 @@
 
 .barber-statistics-error {
   color: var(--bad);
+}
+
+.barber-client-row.is-selected {
+  border-color: var(--ac);
+  background: var(--sf2);
+}
+
+.barber-client-select {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.barber-client-select:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: 3px;
+}
+
+.barber-client-details {
+  display: grid;
+  gap: 14px;
+  margin: 0 12px 12px;
+  padding: 14px;
+  border: 1px solid var(--bd);
+  border-radius: 16px;
+  background: var(--sf);
+}
+
+.barber-client-appointment-section {
+  display: grid;
+  gap: 8px;
+}
+
+.barber-client-appointment-section h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.barber-client-appointment {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--sf2);
+  font-size: 13px;
+}
+
+.barber-client-appointment strong {
+  font-weight: 600;
+}
+
+.barber-client-history {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.barber-client-detail-status,
+.barber-client-detail-error {
+  margin: 0;
+  color: var(--mu);
+  font-size: 13px;
+}
+
+.barber-client-detail-error {
+  color: var(--bad);
+}
+
+.barber-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 4px 12px 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--bd);
+  color: var(--mu);
+  font-size: 13px;
+}
+
+.barber-pagination-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.barber-pagination-page {
+  min-width: 90px;
+  color: var(--tx);
+  text-align: center;
+}
+
+.barber-create-search {
+  margin-top: 10px;
+}
+
+.barber-client-results {
+  display: grid;
+  max-height: 230px;
+  gap: 6px;
+  margin-top: 8px;
+  overflow-y: auto;
+}
+
+.barber-client-result {
+  min-height: 48px;
+  padding: 6px 12px;
+  border: 1px solid var(--bd);
+  border-radius: 12px;
+  background: var(--sf2);
+  color: var(--tx);
+  text-align: left;
+}
+
+.barber-client-result strong,
+.barber-client-result small {
+  display: block;
+}
+
+.barber-client-result strong {
+  font-size: 14px;
+}
+
+.barber-client-result small {
+  overflow-wrap: anywhere;
+  color: var(--mu);
+  font-size: 12px;
+}
+
+.barber-client-result.is-selected {
+  border-color: var(--ac);
+  box-shadow: inset 0 0 0 1px var(--ac);
+}
+
+.barber-overlay {
+  position: absolute;
+  z-index: 30;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgb(2 6 23 / 60%);
+}
+
+.barber-dialog {
+  width: 100%;
+  max-height: 100%;
+  padding: 20px;
+  overflow-y: auto;
+  border: 1px solid var(--bd);
+  border-radius: 20px;
+  background: var(--sf);
+  color: var(--tx);
+}
+
+.barber-dialog h2 {
+  margin: 0 0 6px;
+  font-size: 17px;
+}
+
+.barber-dialog p {
+  margin: 0;
+  color: var(--mu);
+}
+
+.barber-dialog-actions {
+  margin: 14px 0 0;
+}
+
+.barber-toast {
+  position: absolute;
+  z-index: 40;
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  max-width: 92%;
+  padding: 10px 16px;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: var(--ok);
+  color: var(--on);
+  font-size: 14px;
+  font-weight: 600;
+  opacity: 1;
+  text-align: center;
+  pointer-events: none;
+}
+
+.barber-toast.bad {
+  background: var(--bad);
+}
+
+.barber-toast.detailed {
+  width: min(92%, 460px);
+  max-height: 65vh;
+  padding: 16px 42px 16px 16px;
+  overflow-y: auto;
+  border-radius: 16px;
+  text-align: left;
+  white-space: pre-line;
+  pointer-events: auto;
+}
+
+.barber-toast-close {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  font-size: 20px;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .barber-tabs {
+    transition: none;
+  }
 }

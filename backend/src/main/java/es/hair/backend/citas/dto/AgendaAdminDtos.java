@@ -1,6 +1,6 @@
 package es.hair.backend.citas.dto;
 
-import es.hair.backend.citas.AgendaAdminDao;
+import es.hair.backend.citas.dao.AgendaAdminDao;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -26,7 +26,18 @@ public final class AgendaAdminDtos {
             @Size(max = 255) String motivo) {
     }
 
-    public record BloqueoDiaResponse(LocalDate fecha, String motivo, int citasCanceladas) {
+    public record CitaCanceladaInfo(
+            String nombre,
+            String apellidos,
+            LocalDate fecha,
+            LocalTime hora) {
+    }
+
+    public record BloqueoDiaResponse(
+            LocalDate fecha,
+            String motivo,
+            int citasCanceladas,
+            List<CitaCanceladaInfo> citasCanceladasDetalle) {
     }
 
     public record BloqueoHorarioResponse(
@@ -35,14 +46,16 @@ public final class AgendaAdminDtos {
             LocalTime horaInicio,
             LocalTime horaFin,
             String motivo,
-            int citasCanceladas) {
+            int citasCanceladas,
+            List<CitaCanceladaInfo> citasCanceladasDetalle) {
     }
 
     public record PlantillaImportacionResponse(
             int mes,
             int anio,
             int diasBloqueados,
-            int citasCanceladas) {
+            int citasCanceladas,
+            List<CitaCanceladaInfo> citasCanceladasDetalle) {
     }
 
     public record AgendaBloqueosResponse(

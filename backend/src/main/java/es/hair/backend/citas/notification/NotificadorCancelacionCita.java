@@ -1,6 +1,7 @@
-package es.hair.backend.citas;
+package es.hair.backend.citas.notification;
 
 import es.hair.backend.auth.exception.RepositorioException;
+import es.hair.backend.citas.event.CitaCanceladaEvent;
 import es.hair.backend.citas.integration.UsuarioConsulta;
 import es.hair.backend.citas.integration.UsuarioConsulta.DatosClienteCita;
 import jakarta.mail.MessagingException;

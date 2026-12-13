@@ -16,7 +16,9 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Timestamp;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -85,24 +87,64 @@ public class UsuarioDao {
         }
     }
 
-    public List<Usuario> buscarClientesParaAdministracion() {
+    public long contarClientesParaAdministracion(String busqueda, EstadoUsuario estado) {
+        FiltroClientes filtro = filtroClientes(busqueda, estado);
+        try {
+            return Objects.requireNonNull(jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*)" + filtro.condiciones(),
+                    Long.class,
+                    filtro.parametros().toArray()));
+        } catch (DataAccessException e) {
+            throw new RepositorioException("No se pudo contar los clientes", e);
+        }
+    }
+
+    public List<Usuario> buscarClientesParaAdministracion(
+            String busqueda, EstadoUsuario estado, int limite, int offset) {
+        FiltroClientes filtro = filtroClientes(busqueda, estado);
+        List<Object> parametros = new ArrayList<>(filtro.parametros());
+        parametros.add(limite);
+        parametros.add(offset);
         try {
             return jdbcTemplate.query(
-                    "SELECT " + SELECT_COLUMNS
-                            + """
-                             FROM usuario u
-                             WHERE u.rol = 'CLIENTE'
-                               AND NOT EXISTS (
-                                   SELECT 1
-                                   FROM usuario_eliminacion_pendiente eliminacion
-                                   WHERE eliminacion.usuario_id = u.id
-                               )
-                             ORDER BY u.nombre, u.apellidos, u.id
-                            """,
-                    (result, rowNum) -> mapear(result));
+                    "SELECT " + SELECT_COLUMNS + filtro.condiciones()
+                            + " ORDER BY u.nombre, u.apellidos, u.id LIMIT ? OFFSET ?",
+                    (result, rowNum) -> mapear(result),
+                    parametros.toArray());
         } catch (DataAccessException e) {
             throw new RepositorioException("No se pudieron consultar los clientes", e);
         }
+    }
+
+    private FiltroClientes filtroClientes(String busqueda, EstadoUsuario estado) {
+        StringBuilder condiciones = new StringBuilder("""
+                 FROM usuario u
+                 WHERE u.rol = 'CLIENTE'
+                   AND NOT EXISTS (
+                       SELECT 1
+                       FROM usuario_eliminacion_pendiente eliminacion
+                       WHERE eliminacion.usuario_id = u.id
+                   )
+                """);
+        List<Object> parametros = new ArrayList<>();
+        if (estado != null) {
+            condiciones.append(" AND u.estado = ?");
+            parametros.add(estado.name());
+        }
+
+        String criterio = busqueda == null ? "" : busqueda.strip().toLowerCase(Locale.ROOT);
+        if (!criterio.isEmpty()) {
+            String patron = criterio.replace("!", "!!").replace("%", "!%").replace("_", "!_");
+            condiciones.append("""
+                     AND LOWER(CONCAT_WS(' ', u.nombre, u.apellidos, u.email, u.telefono))
+                         LIKE ? ESCAPE '!'
+                    """);
+            parametros.add("%" + patron + "%");
+        }
+        return new FiltroClientes(condiciones.toString(), List.copyOf(parametros));
+    }
+
+    private record FiltroClientes(String condiciones, List<Object> parametros) {
     }
 
     public Usuario crearDesdeFirebase(

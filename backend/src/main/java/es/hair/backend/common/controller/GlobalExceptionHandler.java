@@ -1,4 +1,4 @@
-package es.hair.backend.controller;
+package es.hair.backend.common.controller;
 
 import es.hair.backend.citas.CitasException;
 import es.hair.backend.auth.exception.RepositorioException;

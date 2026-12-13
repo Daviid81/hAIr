@@ -1,4 +1,4 @@
-package es.hair.backend.controller;
+package es.hair.backend.common.controller;
 
 import es.hair.backend.auth.ReservaCorreoDao.ConflictoReservaCorreoException;
 import org.junit.jupiter.api.Test;

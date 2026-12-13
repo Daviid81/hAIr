@@ -1,7 +1,8 @@
-package es.hair.backend.citas;
+package es.hair.backend.citas.dao;
 
 import es.hair.backend.auth.exception.RepositorioException;
 import es.hair.backend.common.JsonSafeId;
+import es.hair.backend.citas.CitasException;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;

@@ -4,6 +4,7 @@ import com.zaxxer.hikari.HikariDataSource;
 import es.hair.backend.citas.CitasDao.CitaFila;
 import es.hair.backend.citas.CitasDtos.CitaResponse;
 import es.hair.backend.citas.CitasDtos.ReservaRequest;
+import es.hair.backend.citas.dao.AgendaDiaLockDao;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;

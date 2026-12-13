@@ -1,10 +1,13 @@
 package es.hair.backend.auth;
 
 import es.hair.backend.citas.CitasException;
+import es.hair.backend.auth.dto.PaginaUsuariosAdminResponse;
+import es.hair.backend.auth.dto.UsuarioAdminResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -33,6 +36,52 @@ class UsuarioAdministracionServiceTest {
         reservaCorreoDao = mock(ReservaCorreoDao.class);
         eliminacionDao = mock(UsuarioEliminacionDao.class);
         servicio = new UsuarioAdministracionService(usuarioDao, reservaCorreoDao, eliminacionDao);
+    }
+
+    @Test
+    void listaSoloLaPaginaSolicitadaYDevuelveElTotal() {
+        Usuario cliente = usuario(EstadoUsuario.ACTIVO);
+        when(usuarioDao.contarClientesParaAdministracion("ana", EstadoUsuario.ACTIVO))
+                .thenReturn(21L);
+        when(usuarioDao.buscarClientesParaAdministracion("ana", EstadoUsuario.ACTIVO, 10, 10))
+                .thenReturn(List.of(cliente));
+
+        PaginaUsuariosAdminResponse resultado =
+                servicio.listarClientes(1, 10, " Ana ", EstadoUsuario.ACTIVO);
+
+        assertEquals(List.of(UsuarioAdminResponse.desde(cliente)), resultado.content());
+        assertEquals(1, resultado.page());
+        assertEquals(10, resultado.size());
+        assertEquals(21, resultado.totalElements());
+        assertEquals(3, resultado.totalPages());
+        verify(usuarioDao).buscarClientesParaAdministracion("ana", EstadoUsuario.ACTIVO, 10, 10);
+    }
+
+    @Test
+    void ajustaLaPaginaSolicitadaCuandoLosResultadosSeReducen() {
+        when(usuarioDao.contarClientesParaAdministracion("", null)).thenReturn(12L);
+        when(usuarioDao.buscarClientesParaAdministracion("", null, 10, 10))
+                .thenReturn(List.of(usuario(EstadoUsuario.ACTIVO)));
+
+        PaginaUsuariosAdminResponse resultado = servicio.listarClientes(4, 10, "", null);
+
+        assertEquals(1, resultado.page());
+        assertEquals(2, resultado.totalPages());
+        verify(usuarioDao).buscarClientesParaAdministracion("", null, 10, 10);
+    }
+
+    @Test
+    void rechazaPaginacionFueraDeRangoSinConsultarLaBase() {
+        assertThrows(CitasException.class,
+                () -> servicio.listarClientes(-1, 10, "", null));
+        assertThrows(CitasException.class,
+                () -> servicio.listarClientes(0, 101, "", null));
+        assertThrows(CitasException.class,
+                () -> servicio.listarClientes(Integer.MAX_VALUE, 100, "", null));
+        assertThrows(CitasException.class,
+                () -> servicio.listarClientes(0, 10, "x".repeat(101), null));
+
+        verifyNoInteractions(usuarioDao);
     }
 
     @Test

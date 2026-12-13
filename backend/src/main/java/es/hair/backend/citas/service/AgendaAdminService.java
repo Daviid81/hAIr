@@ -1,12 +1,16 @@
-package es.hair.backend.citas;
+package es.hair.backend.citas.service;
 
-import es.hair.backend.citas.AgendaAdminDao.BloqueoHorario;
-import es.hair.backend.citas.AgendaAdminDao.DiaBloqueado;
+import es.hair.backend.citas.CitasException;
+import es.hair.backend.citas.dao.AgendaAdminDao;
+import es.hair.backend.citas.dao.AgendaAdminDao.BloqueoHorario;
+import es.hair.backend.citas.dao.AgendaAdminDao.DiaBloqueado;
+import es.hair.backend.citas.dao.AgendaDiaLockDao;
 import es.hair.backend.citas.dto.AgendaAdminDtos.AgendaBloqueosResponse;
 import es.hair.backend.citas.dto.AgendaAdminDtos.BloquearDiaRequest;
 import es.hair.backend.citas.dto.AgendaAdminDtos.BloquearHorarioRequest;
 import es.hair.backend.citas.dto.AgendaAdminDtos.BloqueoDiaResponse;
 import es.hair.backend.citas.dto.AgendaAdminDtos.BloqueoHorarioResponse;
+import es.hair.backend.citas.dto.AgendaAdminDtos.CitaCanceladaInfo;
 import es.hair.backend.citas.dto.AgendaAdminDtos.PlantillaImportacionResponse;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
@@ -15,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -24,12 +29,12 @@ public class AgendaAdminService {
 
     private final AgendaAdminDao agendaDao;
     private final AgendaDiaLockDao agendaDiaLockDao;
-    private final es.hair.backend.citas.service.CitaService citaService;
+    private final CitaService citaService;
 
     public AgendaAdminService(
             AgendaAdminDao agendaDao,
             AgendaDiaLockDao agendaDiaLockDao,
-            es.hair.backend.citas.service.CitaService citaService) {
+            CitaService citaService) {
         this.agendaDao = Objects.requireNonNull(agendaDao);
         this.agendaDiaLockDao = Objects.requireNonNull(agendaDiaLockDao);
         this.citaService = Objects.requireNonNull(citaService);
@@ -53,11 +58,15 @@ public class AgendaAdminService {
         } catch (DuplicateKeyException e) {
             throw new CitasException(HttpStatus.CONFLICT, "El día ya está bloqueado.");
         }
-        int canceladas = citaService.cancelarPorBloqueo(
+        List<CitaService.CitaAdminCancelacion> cancelaciones = citaService.cancelarPorBloqueo(
                 fecha.atStartOfDay(),
                 fecha.plusDays(1).atStartOfDay(),
-                "porque la barbería ha bloqueado el día completo").size();
-        return new BloqueoDiaResponse(fecha, normalizarMotivo(solicitud.motivo()), canceladas);
+                "porque la barbería ha bloqueado el día completo");
+        return new BloqueoDiaResponse(
+                fecha,
+                normalizarMotivo(solicitud.motivo()),
+                cancelaciones.size(),
+                detallesCancelaciones(cancelaciones));
     }
 
     @Transactional
@@ -88,10 +97,10 @@ public class AgendaAdminService {
                     "El intervalo se solapa con otro bloqueo horario.");
         }
 
-        int canceladas = citaService.cancelarPorBloqueo(
+        List<CitaService.CitaAdminCancelacion> cancelaciones = citaService.cancelarPorBloqueo(
                 fecha.atTime(solicitud.horaInicio()),
                 fecha.atTime(solicitud.horaFin()),
-                "porque la barbería ha bloqueado ese tramo horario").size();
+                "porque la barbería ha bloqueado ese tramo horario");
         Long id = agendaDao.insertarBloqueoHorario(
                 fecha,
                 solicitud.horaInicio(),
@@ -103,7 +112,8 @@ public class AgendaAdminService {
                 solicitud.horaInicio(),
                 solicitud.horaFin(),
                 normalizarMotivo(solicitud.motivo()),
-                canceladas);
+                cancelaciones.size(),
+                detallesCancelaciones(cancelaciones));
     }
 
     @Transactional
@@ -149,17 +159,32 @@ public class AgendaAdminService {
         Long archivoId = agendaDao.insertarArchivoBloqueo(
                 adminId, nombreOriginal, nombreAlmacenado, tamanoBytes, hashSha256, mes, dias.size());
         agendaDao.eliminarDiasBloqueadosDelMes(mes);
-        int canceladas = 0;
+        List<CitaService.CitaAdminCancelacion> cancelaciones = new ArrayList<>();
         for (LocalDate fecha : dias.stream().sorted().toList()) {
             exigirUnaFila(agendaDao.insertarDiaBloqueadoDesdePlantilla(
                     fecha, "Cierre importado desde plantilla mensual", archivoId));
-            canceladas += citaService.cancelarPorBloqueo(
+            cancelaciones.addAll(citaService.cancelarPorBloqueo(
                     fecha.atStartOfDay(),
                     fecha.plusDays(1).atStartOfDay(),
-                    "porque el día se ha cerrado en la plantilla mensual").size();
+                    "porque el día se ha cerrado en la plantilla mensual"));
         }
         return new PlantillaImportacionResponse(
-                mes.getMonthValue(), mes.getYear(), dias.size(), canceladas);
+                mes.getMonthValue(),
+                mes.getYear(),
+                dias.size(),
+                cancelaciones.size(),
+                detallesCancelaciones(cancelaciones));
+    }
+
+    private List<CitaCanceladaInfo> detallesCancelaciones(
+            List<CitaService.CitaAdminCancelacion> cancelaciones) {
+        return cancelaciones.stream()
+                .map(cita -> new CitaCanceladaInfo(
+                        cita.nombre(),
+                        cita.apellidos(),
+                        cita.inicio().toLocalDate(),
+                        cita.inicio().toLocalTime()))
+                .toList();
     }
 
     private void validarRango(LocalDate desde, LocalDate hasta) {

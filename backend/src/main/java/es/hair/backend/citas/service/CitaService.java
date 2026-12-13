@@ -1,7 +1,7 @@
 package es.hair.backend.citas.service;
 
-import es.hair.backend.citas.AgendaDiaLockDao;
-import es.hair.backend.citas.CitaCanceladaEvent;
+import es.hair.backend.citas.dao.AgendaDiaLockDao;
+import es.hair.backend.citas.event.CitaCanceladaEvent;
 import es.hair.backend.citas.config.HorarioProperties;
 import es.hair.backend.citas.dao.CitaDao;
 import es.hair.backend.citas.dto.CitaAdminResponse;
@@ -223,9 +223,21 @@ public class CitaService {
             throw new CancelacionBloqueoInconsistenteException(afectadas.size(), actualizadas);
         }
 
+        Map<Long, DatosClienteCita> clientes = cargarClientes(afectadas);
         List<CitaAdminCancelacion> cancelaciones = afectadas.stream()
-                .map(cita -> new CitaAdminCancelacion(
-                        cita.id(), cita.usuarioId(), cita.inicio(), cita.fin()))
+                .map(cita -> {
+                    DatosClienteCita cliente = clientes.get(cita.usuarioId());
+                    if (cliente == null) {
+                        throw new UsuarioDestinoNoValidoException(cita.usuarioId());
+                    }
+                    return new CitaAdminCancelacion(
+                            cita.id(),
+                            cita.usuarioId(),
+                            cliente.nombre(),
+                            cliente.apellidos(),
+                            cita.inicio(),
+                            cita.fin());
+                })
                 .toList();
         cancelaciones.forEach(cancelacion -> eventPublisher.publishEvent(new CitaCanceladaEvent(
                 cancelacion.citaId(),
@@ -455,6 +467,8 @@ public class CitaService {
     public record CitaAdminCancelacion(
             Long citaId,
             Long usuarioId,
+            String nombre,
+            String apellidos,
             LocalDateTime inicio,
             LocalDateTime fin
     ) {

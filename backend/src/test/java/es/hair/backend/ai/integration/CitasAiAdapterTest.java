@@ -32,11 +32,9 @@ class CitasAiAdapterTest {
 
         assertEquals(List.of(
                 new CitaResumen(
-                        31L, actual.inicio().toLocalDateTime(), "CONFIRMADA", true,
-                        actual.limiteCancelacion().toLocalDateTime()),
+                        actual.inicio().toLocalDateTime(), "CONFIRMADA", true),
                 new CitaResumen(
-                        30L, cancelada.inicio().toLocalDateTime(), "CANCELADA", false,
-                        cancelada.limiteCancelacion().toLocalDateTime())
+                        cancelada.inicio().toLocalDateTime(), "CANCELADA", false)
         ), adapter.citasDelUsuario(7L));
         verify(servicio).misCitas(7L);
     }

@@ -7,6 +7,7 @@ import es.hair.backend.citas.CitasDao.IntervaloCita;
 import es.hair.backend.citas.CitasDtos.CitaResponse;
 import es.hair.backend.citas.CitasDtos.MisCitasResponse;
 import es.hair.backend.citas.CitasDtos.ReservaRequest;
+import es.hair.backend.citas.dao.AgendaDiaLockDao;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.datasource.DataSourceUtils;
 import org.springframework.stereotype.Service;

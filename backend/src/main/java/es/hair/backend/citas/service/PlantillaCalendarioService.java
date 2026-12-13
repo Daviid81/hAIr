@@ -1,5 +1,6 @@
-package es.hair.backend.citas;
+package es.hair.backend.citas.service;
 
+import es.hair.backend.citas.CitasException;
 import es.hair.backend.citas.dto.AgendaAdminDtos.PlantillaImportacionResponse;
 import org.apache.poi.EncryptedDocumentException;
 import org.apache.poi.ooxml.POIXMLException;

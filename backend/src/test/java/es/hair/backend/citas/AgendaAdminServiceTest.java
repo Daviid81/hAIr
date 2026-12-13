@@ -1,7 +1,10 @@
 package es.hair.backend.citas;
 
+import es.hair.backend.citas.dao.AgendaAdminDao;
+import es.hair.backend.citas.dao.AgendaDiaLockDao;
 import es.hair.backend.citas.dto.AgendaAdminDtos.BloquearDiaRequest;
 import es.hair.backend.citas.dto.AgendaAdminDtos.BloquearHorarioRequest;
+import es.hair.backend.citas.service.AgendaAdminService;
 import es.hair.backend.citas.service.CitaService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -9,6 +12,7 @@ import org.springframework.dao.DuplicateKeyException;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.YearMonth;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -39,20 +43,53 @@ class AgendaAdminServiceTest {
         LocalDate fecha = LocalDate.of(2030, 6, 10);
         when(agendaDao.insertarDiaBloqueado(fecha, "Cierre")).thenReturn(1);
         when(citaService.cancelarPorBloqueo(
-                fecha.atStartOfDay(), fecha.plusDays(1).atStartOfDay()))
+                fecha.atStartOfDay(),
+                fecha.plusDays(1).atStartOfDay(),
+                "porque la barbería ha bloqueado el día completo"))
                 .thenReturn(List.of(
                         new CitaService.CitaAdminCancelacion(
-                                11L, 7L, fecha.atTime(10, 0), fecha.atTime(10, 40))));
+                                11L, 7L, "Ana", "Pérez",
+                                fecha.atTime(10, 0), fecha.atTime(10, 40))));
 
         var resultado = servicio.bloquearDia(new BloquearDiaRequest(fecha, " Cierre "));
 
         assertEquals(1, resultado.citasCanceladas());
+        assertEquals("Ana", resultado.citasCanceladasDetalle().getFirst().nombre());
+        assertEquals(LocalTime.of(10, 0), resultado.citasCanceladasDetalle().getFirst().hora());
         assertEquals("Cierre", resultado.motivo());
         var orden = inOrder(agendaDiaLockDao, agendaDao, citaService);
         orden.verify(agendaDiaLockDao).bloquearFechas(List.of(fecha));
         orden.verify(agendaDao).insertarDiaBloqueado(fecha, "Cierre");
         orden.verify(citaService).cancelarPorBloqueo(
-                fecha.atStartOfDay(), fecha.plusDays(1).atStartOfDay());
+                fecha.atStartOfDay(),
+                fecha.plusDays(1).atStartOfDay(),
+                "porque la barbería ha bloqueado el día completo");
+    }
+
+    @Test
+    void importarPlantillaDevuelveNombreYHoraDeLasCitasCanceladas() {
+        YearMonth mes = YearMonth.of(2030, 6);
+        LocalDate fecha = mes.atDay(10);
+        when(agendaDao.insertarArchivoBloqueo(
+                9L, "cierres.xlsx", "archivo.xlsx", 1024L, "hash", mes, 1))
+                .thenReturn(41L);
+        when(agendaDao.insertarDiaBloqueadoDesdePlantilla(
+                fecha, "Cierre importado desde plantilla mensual", 41L))
+                .thenReturn(1);
+        when(citaService.cancelarPorBloqueo(
+                fecha.atStartOfDay(), fecha.plusDays(1).atStartOfDay(),
+                "porque el día se ha cerrado en la plantilla mensual"))
+                .thenReturn(List.of(new CitaService.CitaAdminCancelacion(
+                        11L, 7L, "Ana", "Pérez",
+                        fecha.atTime(10, 0), fecha.atTime(10, 40))));
+
+        var resultado = servicio.importarPlantilla(
+                9L, "cierres.xlsx", "archivo.xlsx", 1024L, "hash", mes, List.of(fecha));
+
+        assertEquals(1, resultado.citasCanceladas());
+        assertEquals("Ana", resultado.citasCanceladasDetalle().getFirst().nombre());
+        assertEquals(fecha, resultado.citasCanceladasDetalle().getFirst().fecha());
+        assertEquals(LocalTime.of(10, 0), resultado.citasCanceladasDetalle().getFirst().hora());
     }
 
     @Test
@@ -66,7 +103,9 @@ class AgendaAdminServiceTest {
 
         assertEquals(org.springframework.http.HttpStatus.CONFLICT, error.status());
         verify(citaService, never()).cancelarPorBloqueo(
-                fecha.atStartOfDay(), fecha.plusDays(1).atStartOfDay());
+                fecha.atStartOfDay(),
+                fecha.plusDays(1).atStartOfDay(),
+                "porque la barbería ha bloqueado el día completo");
     }
 
     @Test
@@ -103,7 +142,9 @@ class AgendaAdminServiceTest {
         LocalTime horaFin = LocalTime.of(10, 40);
         when(agendaDao.buscarBloqueosHorario(fecha, fecha)).thenReturn(List.of());
         when(citaService.cancelarPorBloqueo(
-                fecha.atTime(horaInicio), fecha.atTime(horaFin))).thenReturn(List.of());
+                fecha.atTime(horaInicio),
+                fecha.atTime(horaFin),
+                "porque la barbería ha bloqueado ese tramo horario")).thenReturn(List.of());
         when(agendaDao.insertarBloqueoHorario(fecha, horaInicio, horaFin, "Pausa"))
                 .thenReturn(99L);
 
@@ -116,7 +157,9 @@ class AgendaAdminServiceTest {
         orden.verify(agendaDiaLockDao).bloquearFechas(List.of(fecha));
         orden.verify(agendaDao).buscarBloqueosHorario(fecha, fecha);
         orden.verify(citaService).cancelarPorBloqueo(
-                fecha.atTime(horaInicio), fecha.atTime(horaFin));
+                fecha.atTime(horaInicio),
+                fecha.atTime(horaFin),
+                "porque la barbería ha bloqueado ese tramo horario");
         orden.verify(agendaDao).insertarBloqueoHorario(fecha, horaInicio, horaFin, "Pausa");
     }
 }

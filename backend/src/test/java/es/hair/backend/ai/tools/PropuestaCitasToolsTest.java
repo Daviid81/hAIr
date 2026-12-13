@@ -71,11 +71,9 @@ class PropuestaCitasToolsTest {
         ProponerReservaTool tool = new ProponerReservaTool(mapper, citas, disponibilidad);
         ToolContext contexto = new ToolContext(7L);
         CitaResumen futura = new CitaResumen(
-                40L,
                 LocalDateTime.now().plusDays(3),
                 "CONFIRMADA",
-                true,
-                LocalDateTime.now().plusDays(1));
+                true);
         when(citas.citasDelUsuario(7L)).thenReturn(List.of(futura));
 
         var resultado = tool.execute(mapper.createObjectNode()
@@ -93,18 +91,19 @@ class PropuestaCitasToolsTest {
         ProponerCancelacionTool tool = new ProponerCancelacionTool(mapper, citas);
         ToolContext contexto = new ToolContext(7L);
         CitaResumen cita = new CitaResumen(
-                55L,
                 LocalDateTime.of(2030, 6, 10, 10, 40),
                 "CONFIRMADA",
-                true,
-                LocalDateTime.of(2030, 6, 8, 23, 59));
+                true);
         when(citas.citasDelUsuario(7L)).thenReturn(List.of(cita));
 
-        var resultado = tool.execute(mapper.createObjectNode().put("citaId", "55"), contexto);
+        var resultado = tool.execute(mapper.createObjectNode()
+                .put("fecha", "2030-06-10")
+                .put("hora", "10:40"), contexto);
 
         assertTrue(resultado.path("requiereConfirmacion").asBoolean());
-        assertEquals("55", contexto.confirmacion().id());
+        assertEquals("2030-06-10T10:40", contexto.confirmacion().id());
         assertEquals("CANCELACION", contexto.confirmacion().tipo());
+        assertFalse(resultado.has("citaId"));
         verify(citas).citasDelUsuario(7L);
     }
 
@@ -115,9 +114,27 @@ class PropuestaCitasToolsTest {
         ToolContext contexto = new ToolContext(7L);
         when(citas.citasDelUsuario(7L)).thenReturn(List.of());
 
-        var resultado = tool.execute(mapper.createObjectNode().put("citaId", "55"), contexto);
+        var resultado = tool.execute(mapper.createObjectNode()
+                .put("fecha", "2030-06-10")
+                .put("hora", "10:40"), contexto);
 
         assertEquals("cita_no_encontrada", resultado.path("error").asText());
         assertNull(contexto.confirmacion());
+    }
+
+    @Test
+    void misCitasNoExponeIdentificadoresInternosAlModelo() {
+        CitasPort citas = mock(CitasPort.class);
+        MisCitasTool tool = new MisCitasTool(mapper, citas);
+        when(citas.citasDelUsuario(7L)).thenReturn(List.of(new CitaResumen(
+                LocalDateTime.of(2030, 6, 10, 10, 40),
+                "CONFIRMADA",
+                true)));
+
+        var resultado = tool.execute(mapper.createObjectNode(), new ToolContext(7L));
+
+        assertTrue(resultado.path("citas").get(0).has("inicio"));
+        assertFalse(resultado.path("citas").get(0).has("id"));
+        assertFalse(resultado.path("citas").get(0).has("limiteCancelacion"));
     }
 }

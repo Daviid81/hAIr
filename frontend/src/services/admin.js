@@ -52,12 +52,23 @@ export function importarPlantillaAdmin(file) {
   })
 }
 
-export function consultarUsuariosAdmin() {
-  return apiRequest('/api/admin/usuarios')
+export function consultarUsuariosAdmin({
+  page = 0,
+  size = 10,
+  search = '',
+  estado,
+} = {}) {
+  const params = new URLSearchParams({ page: String(page), size: String(size), search })
+  if (estado) params.set('estado', estado)
+  return apiRequest(`/api/admin/usuarios?${params}`)
 }
 
 export function consultarEstadisticasAdmin(periodo) {
   return apiRequest(`/api/admin/estadisticas?periodo=${encodeURIComponent(periodo)}`)
+}
+
+export function consultarCitasClienteAdmin(id) {
+  return apiRequest(`/api/admin/usuarios/${encodeURIComponent(id)}/citas`)
 }
 
 export function desactivarUsuarioAdmin(id) {

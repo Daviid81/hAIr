@@ -1,5 +1,6 @@
 package es.hair.backend.citas;
 
+import es.hair.backend.citas.dao.AgendaDiaLockDao;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;

@@ -1,6 +1,6 @@
 package es.hair.backend.citas.service;
 
-import es.hair.backend.citas.AgendaDiaLockDao;
+import es.hair.backend.citas.dao.AgendaDiaLockDao;
 import es.hair.backend.citas.config.HorarioProperties;
 import es.hair.backend.citas.dao.CitaDao;
 import es.hair.backend.citas.dto.CitaResponse;
@@ -392,13 +392,17 @@ class CitaServiceTest {
         when(citaDao.buscarSolapamientosConfirmadosParaActualizar(inicio, fin))
                 .thenReturn(List.of(afectada));
         when(citaDao.cancelarConfirmadasSolapadasEnIntervalo(inicio, fin)).thenReturn(1);
+        when(usuarios.obtenerDatosClientesPorIds(Set.of(USER_ID))).thenReturn(Map.of(
+                USER_ID, new UsuarioConsulta.DatosClienteCita(
+                        USER_ID, "Ana", "Pérez", "600000000", "ana@example.invalid")));
 
         List<CitaService.CitaAdminCancelacion> resultado =
                 citaService.cancelarPorBloqueo(inicio, fin);
 
         assertEquals(1, resultado.size());
         assertEquals(new CitaService.CitaAdminCancelacion(
-                103L, USER_ID, inicio, inicio.plusMinutes(40)), resultado.getFirst());
+                103L, USER_ID, "Ana", "Pérez", inicio, inicio.plusMinutes(40)),
+                resultado.getFirst());
         verify(citaDao).buscarSolapamientosConfirmados(inicio, fin);
         verify(citaDao).cancelarConfirmadasSolapadasEnIntervalo(inicio, fin);
     }
@@ -416,6 +420,11 @@ class CitaServiceTest {
                 .thenReturn(List.of(primera, segunda));
         when(citaDao.bloquearUsuario(OTHER_USER_ID)).thenReturn(true);
         when(citaDao.cancelarConfirmadasSolapadasEnIntervalo(inicio, fin)).thenReturn(2);
+        when(usuarios.obtenerDatosClientesPorIds(Set.of(USER_ID, OTHER_USER_ID))).thenReturn(Map.of(
+                USER_ID, new UsuarioConsulta.DatosClienteCita(
+                        USER_ID, "Ana", "Pérez", "600000000", "ana@example.invalid"),
+                OTHER_USER_ID, new UsuarioConsulta.DatosClienteCita(
+                        OTHER_USER_ID, "Luis", "García", "600000001", "luis@example.invalid")));
 
         citaService.cancelarPorBloqueo(inicio, fin);
 

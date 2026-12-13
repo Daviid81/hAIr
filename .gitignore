@@ -1,10 +1,4 @@
 
-# ==========================================
-# JAVA / MAVEN
-# ==========================================
-
-**/target/
-
 # Local environment files; keep only the documented templates tracked.
 .env*
 !.env.example

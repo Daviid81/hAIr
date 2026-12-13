@@ -1,4 +1,7 @@
 
+# Maven build output.
+target/
+
 # Local environment files; keep only the documented templates tracked.
 .env*
 !.env.example

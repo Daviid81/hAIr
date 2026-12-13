@@ -80,6 +80,29 @@
   font-size: 13px;
 }
 
+.client-profile-form {
+  display: grid;
+  gap: 12px;
+}
+
+.client-profile-form label {
+  display: grid;
+  gap: 5px;
+  color: var(--mu);
+  font-size: 13px;
+}
+
+.client-profile-form input {
+  width: 100%;
+  min-height: 46px;
+  padding: 0 12px;
+  border: 1px solid var(--bd);
+  border-radius: 12px;
+  background: var(--sf);
+  color: var(--tx);
+  font: inherit;
+}
+
 .client-menu button {
   display: flex;
   min-height: 44px;

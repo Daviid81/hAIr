@@ -56,6 +56,10 @@ export function consultarUsuariosAdmin() {
   return apiRequest('/api/admin/usuarios')
 }
 
+export function consultarEstadisticasAdmin(periodo) {
+  return apiRequest(`/api/admin/estadisticas?periodo=${encodeURIComponent(periodo)}`)
+}
+
 export function desactivarUsuarioAdmin(id) {
   return apiRequest(`/api/admin/usuarios/${encodeURIComponent(id)}/desactivacion`, {
     method: 'PATCH',
@@ -65,5 +69,11 @@ export function desactivarUsuarioAdmin(id) {
 export function reactivarUsuarioAdmin(id) {
   return apiRequest(`/api/admin/usuarios/${encodeURIComponent(id)}/reactivacion`, {
     method: 'PATCH',
+  })
+}
+
+export function eliminarUsuarioAdmin(id) {
+  return apiRequest(`/api/admin/usuarios/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
   })
 }

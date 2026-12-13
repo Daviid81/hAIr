@@ -6,6 +6,8 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import es.hair.backend.ai.dto.ChatResponse;
 import es.hair.backend.ai.dto.MensajeDto;
+import es.hair.backend.ai.port.CitaResumen;
+import es.hair.backend.ai.port.CitasPort;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -16,6 +18,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.text.Normalizer;
 
 /** Orquesta la conversación: valida la entrada, ejecuta el bucle de herramientas y construye la respuesta. */
 @Service
@@ -28,19 +31,37 @@ public class AssistantService {
     private static final ZoneId ZONA = ZoneId.of("Europe/Madrid");
     private static final DateTimeFormatter FECHA =
             DateTimeFormatter.ofPattern("EEEE d 'de' MMMM 'de' yyyy, HH:mm", Locale.forLanguageTag("es-ES"));
+    private static final DateTimeFormatter FECHA_CITA =
+            DateTimeFormatter.ofPattern("EEEE d 'de' MMMM 'a las' HH:mm", Locale.forLanguageTag("es-ES"));
 
     private final GeminiClient gemini;
     private final ToolRegistry tools;
     private final ObjectMapper mapper;
+    private final CitasPort citas;
 
-    public AssistantService(GeminiClient gemini, ToolRegistry tools, ObjectMapper mapper) {
+    public AssistantService(GeminiClient gemini, ToolRegistry tools, ObjectMapper mapper, CitasPort citas) {
         this.gemini = gemini;
         this.tools = tools;
         this.mapper = mapper;
+        this.citas = citas;
     }
 
     public ChatResponse responder(long usuarioId, List<MensajeDto> mensajes) {
         List<MensajeDto> historial = validarYRecortar(mensajes);
+        String ultimoMensaje = historial.getLast().texto();
+        if (solicitaNuevaReserva(ultimoMensaje)) {
+            CitaResumen citaFutura = citas.citasDelUsuario(usuarioId).stream()
+                    .filter(cita -> "CONFIRMADA".equals(cita.estado()))
+                    .filter(cita -> cita.inicio().isAfter(ZonedDateTime.now(ZONA).toLocalDateTime()))
+                    .findFirst()
+                    .orElse(null);
+            if (citaFutura != null) {
+                return new ChatResponse("Ya tienes una cita reservada para el "
+                        + citaFutura.inicio().atZone(ZONA).format(FECHA_CITA)
+                        + ". Solo puedes tener una cita futura activa; cancélala antes de reservar otra.",
+                        List.of(), null);
+            }
+        }
 
         ArrayNode contents = mapper.createArrayNode();
         for (MensajeDto m : historial) {
@@ -60,6 +81,24 @@ public class AssistantService {
         }
         log.warn("El modelo superó {} vueltas de herramientas", MAX_VUELTAS);
         return new ChatResponse("No he podido completar la consulta. Inténtalo de nuevo en un momento.", List.of(), null);
+    }
+
+    private boolean solicitaNuevaReserva(String texto) {
+        String normalizado = Normalizer.normalize(texto.toLowerCase(Locale.ROOT), Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "");
+        return List.of(
+                        "reserv",
+                        "agend",
+                        "pedir cita",
+                        "quiero cita",
+                        "quiero una cita",
+                        "necesito una cita",
+                        "nueva cita",
+                        "cita nueva",
+                        "programar cita",
+                        "me gustaria una cita")
+                .stream()
+                .anyMatch(normalizado::contains);
     }
 
     private List<MensajeDto> validarYRecortar(List<MensajeDto> mensajes) {
@@ -145,8 +184,9 @@ public class AssistantService {
             - Cuando ofrezcas huecos, menciónalos en el texto con su hora.
             - Si el cliente pregunta por sus citas, su próxima cita o su historial, consulta siempre mis_citas y basa la respuesta exclusivamente en esos datos.
             - Si mis_citas no devuelve citas, di claramente que no tienes citas registradas para ese cliente.
+            - Nunca reveles identificadores internos ni datos privados. No hay IDs de citas disponibles para ti.
             - Para reservar, pide fecha y hora si faltan, consulta antes la disponibilidad y usa proponer_reserva solo para un hueco libre exacto.
-            - Para cancelar, consulta mis_citas y usa proponer_cancelacion solo con el ID de una cita propia CONFIRMADA y cancelable.
+            - Para cancelar, consulta mis_citas y usa proponer_cancelacion con la fecha y hora de una cita propia CONFIRMADA y cancelable.
             - Estas herramientas solo preparan una propuesta: nunca digas que la reserva o cancelación ya se realizó; la persona debe confirmarla en la interfaz.
             - Si una herramienta rechaza la propuesta, explica el motivo y no afirmes que la acción se completó.
             - Si te piden algo ajeno a la peluquería, responde amablemente que solo puedes ayudar con las citas.

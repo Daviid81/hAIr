@@ -11,7 +11,11 @@ import es.hair.backend.ai.port.CitasPort;
 import org.springframework.stereotype.Component;
 
 import java.time.ZoneId;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -43,9 +47,10 @@ public class ProponerCancelacionTool implements AiTool {
               "parameters": {
                 "type": "object",
                 "properties": {
-                  "citaId": {"type": "string", "description": "ID de una cita del cliente devuelto por mis_citas"}
+                  "fecha": {"type": "string", "description": "Fecha de la cita en formato YYYY-MM-DD, devuelta por mis_citas"},
+                  "hora": {"type": "string", "description": "Hora de la cita en formato HH:mm, devuelta por mis_citas"}
                 },
-                "required": ["citaId"]
+                "required": ["fecha", "hora"]
               }
             }
             """;
@@ -53,14 +58,20 @@ public class ProponerCancelacionTool implements AiTool {
 
     @Override
     public ObjectNode execute(JsonNode args, ToolContext ctx) {
-        long citaId;
+        LocalDateTime inicio;
         try {
-            citaId = Long.parseLong(args.path("citaId").asText(""));
-        } catch (NumberFormatException e) {
-            return error("cita_no_encontrada");
+            inicio = LocalDate.parse(args.path("fecha").asText(""))
+                    .atTime(LocalTime.parse(args.path("hora").asText("")));
+        } catch (DateTimeParseException e) {
+            return error("fecha_hora_invalida");
         }
+        if (inicio.getSecond() != 0 || inicio.getNano() != 0) {
+            return error("hora_invalida");
+        }
+        String fechaHora = inicio.toLocalDate() + "T" + inicio.toLocalTime().format(
+                DateTimeFormatter.ofPattern("HH:mm"));
         Optional<CitaResumen> cita = citas.citasDelUsuario(ctx.usuarioId()).stream()
-                .filter(c -> c.id().longValue() == citaId)
+                .filter(c -> c.inicio().equals(inicio))
                 .findFirst();
         if (cita.isEmpty()) {
             return error("cita_no_encontrada");
@@ -75,10 +86,11 @@ public class ProponerCancelacionTool implements AiTool {
 
         String resumen = "Cancelar la cita del "
                 + resumenCita.inicio().atZone(ZoneId.of("Europe/Madrid")).format(RESUMEN) + ".";
-        ctx.setConfirmacion(new ConfirmacionDto(Long.toString(citaId), "CANCELACION", resumen));
+        ctx.setConfirmacion(new ConfirmacionDto(fechaHora, "CANCELACION", resumen));
         return mapper.createObjectNode()
                 .put("requiereConfirmacion", true)
-                .put("citaId", Long.toString(citaId))
+                .put("fecha", inicio.toLocalDate().toString())
+                .put("hora", inicio.toLocalTime().format(DateTimeFormatter.ofPattern("HH:mm")))
                 .put("resumen", resumen);
     }
 

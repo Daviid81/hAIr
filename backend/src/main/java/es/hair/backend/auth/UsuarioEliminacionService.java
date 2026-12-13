@@ -41,9 +41,9 @@ public class UsuarioEliminacionService {
             throw new CitasException(HttpStatus.CONFLICT,
                     "La identidad cambió durante la operación. Vuelve a intentarlo.");
         }
-        if (actual.estado() != EstadoUsuario.ACTIVO) {
+        if (actual.estado() != EstadoUsuario.ACTIVO && actual.estado() != EstadoUsuario.PENDIENTE) {
             throw new CitasException(HttpStatus.CONFLICT,
-                    "Solo una cuenta ACTIVO puede solicitar su eliminación.");
+                    "Solo se pueden eliminar cuentas activas o pendientes de verificación.");
         }
 
         reservaActiva.ifPresent(reserva -> reservaCorreoDao.liberar(reserva.id()));

@@ -41,6 +41,20 @@ function nombreSugerido(displayName) {
   }
 }
 
+function perfilClienteValido(profile) {
+  const nombre = profile?.nombre?.trim() || ''
+  const apellidos = profile?.apellidos?.trim() || ''
+  const telefono = profile?.telefono?.trim() || ''
+  return nombre.length > 0
+    && nombre.length <= 100
+    && nombre.toLowerCase() !== 'usuario'
+    && apellidos.length > 0
+    && apellidos.length <= 150
+    && apellidos.toLowerCase() !== 'sin especificar'
+    && telefono.length <= 20
+    && /^\+?[0-9][0-9 ()-]{6,19}$/.test(telefono)
+}
+
 function VerificarPerfil({
   profile,
   user,
@@ -82,10 +96,10 @@ function VerificarPerfil({
         <div className="brand">
           <div aria-hidden="true" className="logo">✂</div>
           <h1>hAIr</h1>
-          <p>Verifica tus datos antes de continuar</p>
+          <p>Completa tus datos antes de continuar</p>
         </div>
         <form className="card account-panel" onSubmit={submit}>
-          <p>Comprueba tu nombre, apellidos y teléfono. Te pediremos que los verifiques cada vez que inicies sesión.</p>
+          <p>Indica un nombre, apellidos y teléfono válidos para completar tu perfil.</p>
           <div>
             <label className="lb" htmlFor="perfil-nombre">Nombre</label>
             <input
@@ -191,6 +205,7 @@ function App() {
     try {
       const currentProfile = await syncProfile(firebaseUser)
       setProfile(currentProfile)
+      setProfileVerified(perfilClienteValido(currentProfile))
       setError('')
       return currentProfile
     } catch (requestError) {
@@ -415,8 +430,10 @@ function App() {
       setProfile(updatedProfile)
       setProfileVerified(true)
       showToast('Datos guardados correctamente.')
+      return true
     } catch (requestError) {
       setError(requestError.message)
+      return false
     } finally {
       setBusy(false)
     }
@@ -496,6 +513,7 @@ function App() {
       <ClientApp
         authError={error}
         onLogout={logout}
+        onSaveProfile={guardarPerfilCliente}
         onThemeChange={() => setTheme((currentTheme) => currentTheme === 'dark' ? 'light' : 'dark')}
         profile={profile}
       />

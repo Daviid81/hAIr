@@ -42,11 +42,9 @@ public class MisCitasTool implements AiTool {
         // usuarioId: sale del contexto autenticado, nunca de los argumentos que genera el modelo.
         for (CitaResumen c : citas.citasDelUsuario(ctx.usuarioId())) {
             ObjectNode n = lista.addObject();
-            n.put("id", c.id().toString());
             n.put("inicio", c.inicio().toString());
             n.put("estado", c.estado());
             n.put("cancelable", c.cancelable());
-            n.put("limiteCancelacion", c.limiteCancelacion().toString());
         }
         ObjectNode resultado = mapper.createObjectNode();
         resultado.set("citas", lista);

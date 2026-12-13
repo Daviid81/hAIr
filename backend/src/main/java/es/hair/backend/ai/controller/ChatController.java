@@ -37,8 +37,18 @@ public class ChatController {
     public ResponseEntity<Map<String, String>> iaNoDisponible(AiUnavailableException e) {
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                 .header("Retry-After", String.valueOf(e.getRetryAfterSeconds()))
-                .body(Map.of("mensaje",
-                        "El asistente no está disponible ahora mismo. Inténtalo más tarde o usa el calendario."));
+                .body(Map.of("mensaje", switch (e.getTipo()) {
+                    case CONFIGURACION ->
+                            "El asistente no está configurado. Puedes reservar o cancelar desde el calendario.";
+                    case LIMITE ->
+                            "Se alcanzó el límite de consultas del asistente. Inténtalo más tarde o usa el calendario.";
+                    case TIEMPO_AGOTADO ->
+                            "La consulta está tardando demasiado. Inténtalo de nuevo más tarde o usa el calendario.";
+                    case CONEXION ->
+                            "No se pudo contactar con el asistente. Inténtalo de nuevo o usa el calendario.";
+                    case PROVEEDOR, RESPUESTA_INVALIDA ->
+                            "El asistente tuvo un problema temporal. Inténtalo más tarde o usa el calendario.";
+                }));
     }
 
     @ExceptionHandler(ChatRequestInvalidaException.class)

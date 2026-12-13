@@ -35,11 +35,9 @@ public class CitasAiAdapter implements CitasPort, DisponibilidadPort {
 
         return citasUsuario.stream()
                 .map(cita -> new CitaResumen(
-                        cita.id(),
                         cita.inicio().toLocalDateTime(),
                         cita.estado(),
-                        cita.cancelable(),
-                        cita.limiteCancelacion().toLocalDateTime()))
+                        cita.cancelable()))
                 .toList();
     }
 

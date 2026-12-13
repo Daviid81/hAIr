@@ -89,7 +89,16 @@ public class UsuarioDao {
         try {
             return jdbcTemplate.query(
                     "SELECT " + SELECT_COLUMNS
-                            + " FROM usuario WHERE rol = 'CLIENTE' ORDER BY nombre, apellidos, id",
+                            + """
+                             FROM usuario u
+                             WHERE u.rol = 'CLIENTE'
+                               AND NOT EXISTS (
+                                   SELECT 1
+                                   FROM usuario_eliminacion_pendiente eliminacion
+                                   WHERE eliminacion.usuario_id = u.id
+                               )
+                             ORDER BY u.nombre, u.apellidos, u.id
+                            """,
                     (result, rowNum) -> mapear(result));
         } catch (DataAccessException e) {
             throw new RepositorioException("No se pudieron consultar los clientes", e);

@@ -1,5 +1,7 @@
 package es.hair.backend.controller;
 
+import es.hair.backend.admin.dto.EstadisticasAdminResponse;
+import es.hair.backend.admin.service.EstadisticasService;
 import es.hair.backend.auth.UsuarioAdministracionService;
 import es.hair.backend.auth.UsuarioEliminacionService;
 import es.hair.backend.auth.dto.SolicitudEliminacionResponse;
@@ -47,18 +49,21 @@ public class AdminController {
     private final UsuarioAdministracionService usuarios;
     private final UsuarioEliminacionService eliminaciones;
     private final PlantillaCalendarioService plantillas;
+    private final EstadisticasService estadisticas;
 
     public AdminController(
             CitaService citas,
             AgendaAdminService agenda,
             UsuarioAdministracionService usuarios,
             UsuarioEliminacionService eliminaciones,
-            PlantillaCalendarioService plantillas) {
+            PlantillaCalendarioService plantillas,
+            EstadisticasService estadisticas) {
         this.citas = citas;
         this.agenda = agenda;
         this.usuarios = usuarios;
         this.eliminaciones = eliminaciones;
         this.plantillas = plantillas;
+        this.estadisticas = estadisticas;
     }
 
     @GetMapping("/citas")
@@ -121,6 +126,12 @@ public class AdminController {
     @GetMapping("/usuarios")
     public List<UsuarioAdminResponse> listarUsuarios() {
         return usuarios.listarClientes();
+    }
+
+    @GetMapping("/estadisticas")
+    public EstadisticasAdminResponse consultarEstadisticas(
+            @RequestParam(defaultValue = "mes") String periodo) {
+        return estadisticas.consultar(periodo);
     }
 
     @PatchMapping("/usuarios/{id}/desactivacion")

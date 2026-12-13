@@ -5,9 +5,11 @@ import {
   cancelarCitaAdmin,
   consultarBloqueosAdmin,
   consultarCitasAdmin,
+  consultarEstadisticasAdmin,
   consultarUsuariosAdmin,
   crearCitaAdmin,
   desactivarUsuarioAdmin,
+  eliminarUsuarioAdmin,
   importarPlantillaAdmin,
   desbloquearDiaAdmin,
   desbloquearHorarioAdmin,
@@ -162,6 +164,23 @@ function formatoMes(fecha) {
   return texto.charAt(0).toUpperCase() + texto.slice(1)
 }
 
+function etiquetaCrecimientoUsuarios(usuarios) {
+  if (!usuarios) return ''
+
+  const usuariosIniciales = usuarios.anteriores
+  const usuariosNuevos = usuarios.nuevos
+  if (usuariosIniciales === 0) {
+    return usuariosNuevos > 0
+      ? `No había base previa; se incorporaron ${usuariosNuevos} usuarios`
+      : 'Sin usuarios registrados'
+  }
+  if (usuariosNuevos === 0) return 'Sin crecimiento'
+
+  const porcentaje = (usuariosNuevos / usuariosIniciales) * 100
+  const porcentajeTexto = porcentaje.toLocaleString('es-ES', { maximumFractionDigits: 1 })
+  return `Crecimiento del ${porcentajeTexto}%`
+}
+
 function citaFecha(fecha, tramo) {
   const resultado = new Date(fecha)
   resultado.setHours(Math.floor(tramo / 60), tramo % 60, 0, 0)
@@ -210,6 +229,10 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
   const [diasDisponibles, setDiasDisponibles] = useState(new Set())
   const [huecosDisponibles, setHuecosDisponibles] = useState(new Set())
   const [tab, setTab] = useState('citas')
+  const [periodoEstadisticas, setPeriodoEstadisticas] = useState('mes')
+  const [estadisticas, setEstadisticas] = useState(null)
+  const [cargandoEstadisticas, setCargandoEstadisticas] = useState(false)
+  const [errorEstadisticas, setErrorEstadisticas] = useState('')
   const [fechaSeleccionada, setFechaSeleccionada] = useState(hoy)
   const [mesCalendario, setMesCalendario] = useState(() => inicioMes(hoy))
   const [revision, setRevision] = useState(0)
@@ -316,6 +339,25 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
   }, [revision])
 
   useEffect(() => {
+    if (tab !== 'estadisticas') return undefined
+
+    let active = true
+    consultarEstadisticasAdmin(periodoEstadisticas)
+      .then((result) => {
+        if (active) setEstadisticas(result)
+      })
+      .catch((requestError) => {
+        if (active) setErrorEstadisticas(requestError.message)
+      })
+      .finally(() => {
+        if (active) setCargandoEstadisticas(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [tab, periodoEstadisticas, revision])
+
+  useEffect(() => {
     if (!menuAbierto || !menuRef.current || !tabsRef.current) return
     tabsRef.current.style.marginTop = `${menuRef.current.offsetHeight}px`
   }, [menuAbierto])
@@ -366,6 +408,10 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
     setTab(nextTab)
     setMenuAbierto(false)
     setError('')
+    if (nextTab === 'estadisticas') {
+      setCargandoEstadisticas(true)
+      setErrorEstadisticas('')
+    }
   }
 
   function cerrarDialogo() {
@@ -398,6 +444,10 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
     setBloqueos([])
     setHuecosDisponibles(new Set())
     setClientes([])
+    if (tab === 'estadisticas') {
+      setCargandoEstadisticas(true)
+      setErrorEstadisticas('')
+    }
     setRevision((actual) => actual + 1)
   }
 
@@ -584,6 +634,17 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
       confirmStyle: 'd',
       onConfirm: () => cancelarCitaAdmin(cita.id),
       mensajeExito: 'Cita cancelada.',
+    })
+  }
+
+  function eliminarClientePendiente(cliente) {
+    setDialogo({
+      title: '¿Eliminar esta cuenta pendiente?',
+      text: `Se eliminará la cuenta de ${cliente.nombre} ${cliente.apellidos}. La solicitud se procesa de forma segura y el cliente desaparecerá de la lista.`,
+      confirmText: 'Eliminar cuenta',
+      confirmStyle: 'd',
+      onConfirm: () => eliminarUsuarioAdmin(cliente.id),
+      mensajeExito: 'Eliminación solicitada; la cuenta se quitará de la lista.',
     })
   }
 
@@ -1042,6 +1103,17 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
               </strong>
               <small>{cliente.telefono || 'Sin teléfono'} · {cliente.email}</small>
             </div>
+            {cliente.estado === 'PENDIENTE' && (
+              <button
+                aria-label={`Eliminar a ${cliente.nombre} ${cliente.apellidos}`}
+                className="barber-small barber-danger"
+                disabled={guardando}
+                onClick={() => eliminarClientePendiente(cliente)}
+                type="button"
+              >
+                Eliminar
+              </button>
+            )}
             <button
               className={`barber-small ${cliente.estado === 'ACTIVO' ? 'barber-danger' : ''}`}
               disabled={guardando || cliente.estado === 'PENDIENTE'}
@@ -1058,6 +1130,106 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
           </div>
         )}
       </>
+    )
+  }
+
+  function vistaEstadisticas() {
+    const usuarios = estadisticas?.usuariosPeriodo
+    const totalUsuarios = usuarios ? usuarios.anteriores + usuarios.nuevos : 0
+    const porcentajeNuevos = totalUsuarios
+      ? Math.round((usuarios.nuevos / totalUsuarios) * 100)
+      : 0
+    const porcentajeAnteriores = totalUsuarios ? 100 - porcentajeNuevos : 0
+    const citasMensuales = estadisticas?.citasCompletadasUltimos12Meses || []
+    const maxCitas = Math.max(1, ...citasMensuales.map((mes) => mes.cantidad))
+    const etiquetaVariacion = etiquetaCrecimientoUsuarios(usuarios)
+    const etiquetaPeriodo = {
+      mes: 'este mes',
+      trimestre: 'los últimos 3 meses',
+      ano: 'este año',
+    }[periodoEstadisticas]
+
+    return (
+      <section aria-labelledby="statistics-title" className="barber-statistics">
+        <div className="barber-statistics-heading">
+          <h2 id="statistics-title">Estadísticas</h2>
+          <label>
+            Período de usuarios
+            <select
+              className="barber-input"
+              onChange={(event) => {
+                setCargandoEstadisticas(true)
+                setErrorEstadisticas('')
+                setPeriodoEstadisticas(event.target.value)
+              }}
+              value={periodoEstadisticas}
+            >
+              <option value="mes">Este mes</option>
+              <option value="trimestre">Últimos 3 meses</option>
+              <option value="ano">Este año</option>
+            </select>
+          </label>
+        </div>
+        {cargandoEstadisticas && <p className="barber-statistics-status" role="status">Cargando estadísticas...</p>}
+        {errorEstadisticas && <p className="barber-statistics-error" role="alert">{errorEstadisticas}</p>}
+        {!cargandoEstadisticas && !errorEstadisticas && estadisticas && (
+          <>
+            <article className="barber-stat-card">
+              <h3>Ingresos estimados · {etiquetaPeriodo}</h3>
+              <strong className="barber-stat-revenue">
+                {estadisticas.ingresosEstimadosPeriodo.toLocaleString('es-ES', {
+                  style: 'currency',
+                  currency: 'EUR',
+                  minimumFractionDigits: 2,
+                })}
+              </strong>
+              <p>{estadisticas.citasConfirmadasPeriodo} citas confirmadas · 7 € por cita</p>
+            </article>
+
+            <article className="barber-stat-card">
+              <h3>Base de usuarios: previos vs. nuevos</h3>
+              <div aria-label="Proporción de usuarios previos y nuevos" className="barber-user-percentages">
+                <span>{porcentajeAnteriores}%</span>
+                <span>{porcentajeNuevos}%</span>
+              </div>
+              <div
+                aria-label={`${porcentajeAnteriores}% usuarios previos y ${porcentajeNuevos}% usuarios nuevos`}
+                className="barber-user-stacked-bar"
+                role="img"
+              >
+                <span style={{ width: `${porcentajeAnteriores}%` }} />
+                <span style={{ width: `${porcentajeNuevos}%` }} />
+              </div>
+              <div className="barber-user-counts">
+                <span>{usuarios?.anteriores || 0} usuarios previos</span>
+                <span>+{usuarios?.nuevos || 0} usuarios nuevos</span>
+              </div>
+              <p className="barber-stat-contrast">{etiquetaVariacion}</p>
+            </article>
+
+            <article className="barber-stat-card">
+              <h3>Citas completadas · últimos 12 meses</h3>
+              <div aria-label="Citas completadas por mes" className="barber-monthly-chart">
+                {citasMensuales.map((mes) => {
+                  const [year, month] = mes.mes.split('-').map(Number)
+                  const label = new Intl.DateTimeFormat('es-ES', { month: 'short' })
+                    .format(new Date(year, month - 1, 1))
+                  const height = mes.cantidad ? Math.max(5, (mes.cantidad / maxCitas) * 100) : 0
+                  return (
+                    <div className="barber-month-column" key={mes.mes}>
+                      <strong>{mes.cantidad}</strong>
+                      <div className="barber-month-bar-track">
+                        <span style={{ height: `${height}%` }} />
+                      </div>
+                      <small>{label}</small>
+                    </div>
+                  )
+                })}
+              </div>
+            </article>
+          </>
+        )}
+      </section>
     )
   }
 
@@ -1172,11 +1344,21 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
         >
           Clientes
         </button>
+        <button
+          aria-selected={tab === 'estadisticas'}
+          className="barber-tab"
+          onClick={() => cambiarTab('estadisticas')}
+          role="tab"
+          type="button"
+        >
+          Estadísticas
+        </button>
       </nav>
       <main className="barber-content">
         {tab === 'citas' && vistaCitas()}
         {tab === 'calendario' && vistaCalendario()}
         {tab === 'clientes' && vistaClientes()}
+        {tab === 'estadisticas' && vistaEstadisticas()}
       </main>
       {dialogo && (
         <div

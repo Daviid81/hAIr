@@ -53,6 +53,22 @@ class UsuarioEliminacionServiceTest {
         verify(eliminacionDao).crearSolicitud(USUARIO_ID, activo.firebaseUid());
     }
 
+    @Test
+    void permiteEncolarLaEliminacionDeUnaCuentaPendienteSinReservaDeCorreo() {
+        Usuario pendiente = usuario(EstadoUsuario.PENDIENTE);
+        when(usuarioDao.buscarPorId(USUARIO_ID)).thenReturn(Optional.of(pendiente));
+        when(reservaCorreoDao.buscarReservaActiva(USUARIO_ID, pendiente.email()))
+                .thenReturn(Optional.empty());
+        when(usuarioDao.buscarPorIdParaActualizar(USUARIO_ID)).thenReturn(Optional.of(pendiente));
+        when(eliminacionDao.crearSolicitud(USUARIO_ID, pendiente.firebaseUid())).thenReturn(32L);
+
+        var resultado = servicio.solicitar(USUARIO_ID);
+
+        assertEquals(32L, resultado.id());
+        verify(usuarioDao).actualizarEstadoPorId(USUARIO_ID, EstadoUsuario.INACTIVO);
+        verify(eliminacionDao).crearSolicitud(USUARIO_ID, pendiente.firebaseUid());
+    }
+
     private Usuario usuario(EstadoUsuario estado) {
         return new Usuario(
                 USUARIO_ID,

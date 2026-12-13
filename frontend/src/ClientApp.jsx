@@ -54,6 +54,20 @@ function formatoFechaHora(value) {
   return `${FORMATO_DIA.format(new Date(value))} · ${FORMATO_HORA.format(new Date(value))}`
 }
 
+function claveFechaHoraMadrid(value) {
+  const partes = new Intl.DateTimeFormat('en-GB', {
+    timeZone: ZONA,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(value))
+  const parte = (tipo) => partes.find((item) => item.type === tipo)?.value
+  return `${parte('year')}-${parte('month')}-${parte('day')}T${parte('hour')}:${parte('minute')}`
+}
+
 function formatoCitaConfirmada(value) {
   return `${FORMATO_DIA_CITA.format(new Date(value))} · ${FORMATO_HORA.format(new Date(value))}`
 }
@@ -66,19 +80,27 @@ function iniciales(profile) {
   return `${profile?.nombre?.[0] || ''}${profile?.apellidos?.[0] || ''}`.toUpperCase() || 'C'
 }
 
-function ClientApp({ profile, onLogout, authError, onThemeChange }) {
+function mensajeBienvenida() {
+  return {
+    id: 'welcome',
+    rol: 'ASSISTANT',
+    texto: '¡Hola! Puedo consultar tus citas y la disponibilidad de la barbería. ¿Qué necesitas saber?',
+  }
+}
+
+function ClientApp({ profile, onLogout, onSaveProfile, authError, onThemeChange }) {
   const [view, setView] = useState('chat')
-  const [chatMessages, setChatMessages] = useState([
-    {
-      id: 'welcome',
-      rol: 'ASSISTANT',
-      texto: '¡Hola! Puedo consultar tus citas y la disponibilidad de la barbería. ¿Qué necesitas saber?',
-    },
-  ])
+  const [chatMessages, setChatMessages] = useState(() => [mensajeBienvenida()])
   const [chatDraft, setChatDraft] = useState('')
   const [chatSending, setChatSending] = useState(false)
   const [chatActionMessageId, setChatActionMessageId] = useState(null)
   const [chatError, setChatError] = useState('')
+  const [profileDraft, setProfileDraft] = useState(() => ({
+    nombre: profile?.nombre || '',
+    apellidos: profile?.apellidos || '',
+    telefono: profile?.telefono || '',
+  }))
+  const [profileSaving, setProfileSaving] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [month, setMonth] = useState(mesMadrid)
   const [selectedDate, setSelectedDate] = useState('')
@@ -94,6 +116,8 @@ function ClientApp({ profile, onLogout, authError, onThemeChange }) {
   const [modal, setModal] = useState(null)
   const [submitting, setSubmitting] = useState(false)
   const chatEndRef = useRef(null)
+  const chatSession = useRef(0)
+  const chatActionBusy = useRef(false)
 
   const today = fechaMadrid()
   const displayError = error || authError
@@ -194,6 +218,38 @@ function ClientApp({ profile, onLogout, authError, onThemeChange }) {
     }
   }
 
+  function iniciarNuevaSesion() {
+    chatSession.current += 1
+    setChatMessages([mensajeBienvenida()])
+    setChatDraft('')
+    setChatError('')
+    setChatSending(false)
+    setChatActionMessageId(chatActionBusy.current ? 'pending' : null)
+    showView('chat')
+  }
+
+  function editarPerfil() {
+    setProfileDraft({
+      nombre: profile?.nombre || '',
+      apellidos: profile?.apellidos || '',
+      telefono: profile?.telefono || '',
+    })
+    showView('profile')
+  }
+
+  async function guardarPerfil(event) {
+    event.preventDefault()
+    setProfileSaving(true)
+    try {
+      if (await onSaveProfile(profileDraft)) {
+        setToast('Perfil actualizado correctamente.')
+        setView('chat')
+      }
+    } finally {
+      setProfileSaving(false)
+    }
+  }
+
   function changeMonth(offset) {
     const next = new Date(year, monthNumber - 1 + offset, 1)
     setMonth(`${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}`)
@@ -207,6 +263,7 @@ function ClientApp({ profile, onLogout, authError, onThemeChange }) {
     const texto = chatDraft.trim()
     if (!texto || chatSending) return
 
+    const sesion = chatSession.current
     const mensajeUsuario = { id: `${Date.now()}-user`, rol: 'USER', texto }
     const conversacion = [...chatMessages, mensajeUsuario]
     setChatMessages(conversacion)
@@ -218,6 +275,7 @@ function ClientApp({ profile, onLogout, authError, onThemeChange }) {
       const resultado = await enviarMensajeChat(
         conversacion.slice(-10).map(({ rol, texto: contenido }) => ({ rol, texto: contenido })),
       )
+      if (sesion !== chatSession.current) return
       setChatMessages((mensajes) => [
         ...mensajes,
         {
@@ -228,16 +286,19 @@ function ClientApp({ profile, onLogout, authError, onThemeChange }) {
         },
       ])
     } catch (requestError) {
+      if (sesion !== chatSession.current) return
       setChatMessages((mensajes) => mensajes.filter((mensaje) => mensaje.id !== mensajeUsuario.id))
       setChatDraft(texto)
       setChatError(requestError.message)
     } finally {
-      setChatSending(false)
+      if (sesion === chatSession.current) setChatSending(false)
     }
   }
 
   async function confirmarAccionChat(messageId, confirmacion) {
-    if (chatActionMessageId) return
+    if (chatActionBusy.current) return
+    chatActionBusy.current = true
+    const sesion = chatSession.current
     setChatActionMessageId(messageId)
     setChatError('')
 
@@ -247,7 +308,14 @@ function ClientApp({ profile, onLogout, authError, onThemeChange }) {
         if (!fecha || !hora) throw new Error('La propuesta de reserva no es válida.')
         await reservarCita(fecha, hora)
       } else if (confirmacion.tipo === 'CANCELACION') {
-        await cancelarCita(confirmacion.id)
+        const citasActualizadas = await consultarMisCitas()
+        const citaObjetivo = citasActualizadas.actual
+        if (!citaObjetivo
+          || !citaObjetivo.cancelable
+          || claveFechaHoraMadrid(citaObjetivo.inicio) !== confirmacion.id) {
+          throw new Error('Esa cita ya no está disponible para cancelar. Actualiza tus citas e inténtalo de nuevo.')
+        }
+        await cancelarCita(citaObjetivo.id)
       } else {
         throw new Error('No se reconoce la acción propuesta.')
       }
@@ -255,22 +323,25 @@ function ClientApp({ profile, onLogout, authError, onThemeChange }) {
       const resultado = confirmacion.tipo === 'RESERVA'
         ? 'La cita se ha reservado correctamente.'
         : 'La cita se ha cancelado correctamente.'
-      setChatMessages((mensajes) => mensajes.map((mensaje) => (
-        mensaje.id === messageId
-          ? {
-            ...mensaje,
-            confirmacion: null,
-            texto: `${mensaje.texto}\n\n${resultado}`,
-          }
-          : mensaje
-      )))
-      setToast(resultado)
+      if (sesion === chatSession.current) {
+        setChatMessages((mensajes) => mensajes.map((mensaje) => (
+          mensaje.id === messageId
+            ? {
+              ...mensaje,
+              confirmacion: null,
+              texto: `${mensaje.texto}\n\n${resultado}`,
+            }
+            : mensaje
+        )))
+        setToast(resultado)
+      }
       setCalendarRevision((revision) => revision + 1)
       setLoadingAppointments(true)
       await loadAppointments()
     } catch (requestError) {
-      setChatError(requestError.message)
+      if (sesion === chatSession.current) setChatError(requestError.message)
     } finally {
+      chatActionBusy.current = false
       setChatActionMessageId(null)
     }
   }
@@ -323,9 +394,9 @@ function ClientApp({ profile, onLogout, authError, onThemeChange }) {
     <div className="client">
       <header className="client-header">
         <button
-          aria-label={view === 'calendar' ? 'Volver al chat' : 'Ir al chat'}
+          aria-label={view === 'calendar' ? 'Volver al chat' : 'Iniciar nueva conversación'}
           className="client-icon-button"
-          onClick={() => showView('chat')}
+          onClick={view === 'calendar' ? () => showView('chat') : iniciarNuevaSesion}
           type="button"
         >
           {view === 'calendar' ? '←' : '+'}
@@ -344,6 +415,9 @@ function ClientApp({ profile, onLogout, authError, onThemeChange }) {
           <div className="client-menu">
             <strong>{profile?.nombre} {profile?.apellidos}</strong>
             <span className="client-muted">{profile?.email}</span>
+            <button onClick={editarPerfil} type="button">
+              <span>Editar perfil</span><span aria-hidden="true">✎</span>
+            </button>
             <button onClick={() => showView('calendar')} type="button">
               <span>Agendar cita</span><span aria-hidden="true">📅</span>
             </button>
@@ -379,6 +453,50 @@ function ClientApp({ profile, onLogout, authError, onThemeChange }) {
       {displayError && <p className="client-error" role="alert">{displayError}</p>}
 
       <main className="client-content">
+        {view === 'profile' && (
+          <section aria-labelledby="profile-title" className="client-scroll">
+            <h2 id="profile-title">Editar perfil</h2>
+            <form className="client-profile-form" onSubmit={guardarPerfil}>
+              <label>
+                Nombre
+                <input
+                  autoComplete="given-name"
+                  maxLength={100}
+                  onChange={(event) => setProfileDraft((draft) => ({ ...draft, nombre: event.target.value }))}
+                  required
+                  value={profileDraft.nombre}
+                />
+              </label>
+              <label>
+                Apellidos
+                <input
+                  autoComplete="family-name"
+                  maxLength={150}
+                  onChange={(event) => setProfileDraft((draft) => ({ ...draft, apellidos: event.target.value }))}
+                  required
+                  value={profileDraft.apellidos}
+                />
+              </label>
+              <label>
+                Teléfono
+                <input
+                  autoComplete="tel"
+                  inputMode="tel"
+                  maxLength={20}
+                  onChange={(event) => setProfileDraft((draft) => ({ ...draft, telefono: event.target.value }))}
+                  pattern="\+?[0-9][0-9 ()-]{6,19}"
+                  required
+                  title="Introduce un teléfono válido con prefijo opcional."
+                  type="tel"
+                  value={profileDraft.telefono}
+                />
+              </label>
+              <button className="client-primary" disabled={profileSaving} type="submit">
+                {profileSaving ? 'Guardando...' : 'Guardar cambios'}
+              </button>
+            </form>
+          </section>
+        )}
         {view === 'chat' && (
           <section aria-labelledby="chat-title" className="client-chat">
             <div className="client-chat-heading">

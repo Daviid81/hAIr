@@ -1,14 +1,17 @@
 package es.hair.backend.citas.service;
 
+import es.hair.backend.citas.dao.AgendaDiaLockDao;
 import es.hair.backend.citas.config.HorarioProperties;
 import es.hair.backend.citas.dao.CitaDao;
 import es.hair.backend.citas.dto.CitaResponse;
+import es.hair.backend.citas.dto.CitaAdminResponse;
 import es.hair.backend.citas.dto.CrearCitaAdminRequest;
 import es.hair.backend.citas.dto.CrearCitaRequest;
 import es.hair.backend.citas.exception.CitaAjenaException;
 import es.hair.backend.citas.exception.CitaEnPasadoException;
 import es.hair.backend.citas.exception.CitaFuturaExistenteException;
 import es.hair.backend.citas.exception.CitaNoCancelableException;
+import es.hair.backend.citas.exception.CancelacionBloqueoInconsistenteException;
 import es.hair.backend.citas.exception.HuecoNoDisponibleException;
 import es.hair.backend.citas.exception.UsuarioDestinoNoValidoException;
 import es.hair.backend.citas.integration.DisponibilidadConsulta;
@@ -18,6 +21,7 @@ import es.hair.backend.citas.model.EstadoCita;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.mockito.ArgumentCaptor;
 
 import java.time.Clock;
@@ -48,15 +52,19 @@ class CitaServiceTest {
     private static final LocalDateTime INICIO_FUTURO = LocalDateTime.of(2026, 11, 20, 10, 0);
 
     private CitaDao citaDao;
+    private AgendaDiaLockDao agendaDiaLockDao;
     private DisponibilidadConsulta disponibilidad;
     private UsuarioConsulta usuarios;
+    private ApplicationEventPublisher eventPublisher;
     private CitaService citaService;
 
     @BeforeEach
     void prepararServicio() {
         citaDao = mock(CitaDao.class);
+        agendaDiaLockDao = mock(AgendaDiaLockDao.class);
         disponibilidad = mock(DisponibilidadConsulta.class);
         usuarios = mock(UsuarioConsulta.class);
+        eventPublisher = mock(ApplicationEventPublisher.class);
 
         StaticListableBeanFactory beanFactory = new StaticListableBeanFactory();
         beanFactory.addBean("disponibilidad", disponibilidad);
@@ -66,17 +74,20 @@ class CitaServiceTest {
         Clock clock = Clock.fixed(Instant.parse("2026-11-13T09:00:00Z"), MADRID);
         citaService = new CitaService(
                 citaDao,
+                agendaDiaLockDao,
                 horario,
                 beanFactory.getBeanProvider(DisponibilidadConsulta.class),
                 beanFactory.getBeanProvider(UsuarioConsulta.class),
-                clock
+                clock,
+                eventPublisher
         );
+        when(citaDao.bloquearUsuario(USER_ID)).thenReturn(true);
     }
 
     @Test
     void creaReservaValidaConDuracionDeCuarentaMinutosYZonaDeMadrid() {
         when(disponibilidad.estaDisponible(INICIO_FUTURO)).thenReturn(true);
-        when(citaDao.existeCitaFuturaConfirmada(USER_ID, AHORA, null)).thenReturn(false);
+        when(citaDao.buscarCitaFuturaConfirmada(USER_ID, AHORA, null)).thenReturn(Optional.empty());
         when(citaDao.insertar(any(Cita.class))).thenReturn(51L);
 
         CitaResponse respuesta = citaService.crearParaCliente(
@@ -90,6 +101,7 @@ class CitaServiceTest {
         assertTrue(respuesta.cancelable());
         ArgumentCaptor<Cita> captor = ArgumentCaptor.forClass(Cita.class);
         verify(citaDao).insertar(captor.capture());
+        verify(agendaDiaLockDao).bloquearFechas(List.of(INICIO_FUTURO.toLocalDate()));
         assertEquals(USER_ID, captor.getValue().usuarioId());
         assertEquals(INICIO_FUTURO, captor.getValue().inicio());
         assertEquals(INICIO_FUTURO.plusMinutes(40), captor.getValue().fin());
@@ -110,7 +122,7 @@ class CitaServiceTest {
     @Test
     void reservaHuecoDisponibleQueAntesOcupabaUnaCitaCancelada() {
         when(disponibilidad.estaDisponible(INICIO_FUTURO)).thenReturn(true);
-        when(citaDao.existeCitaFuturaConfirmada(USER_ID, AHORA, null)).thenReturn(false);
+        when(citaDao.buscarCitaFuturaConfirmada(USER_ID, AHORA, null)).thenReturn(Optional.empty());
         when(citaDao.insertar(any(Cita.class))).thenReturn(54L);
 
         CitaResponse respuesta = citaService.crearParaCliente(
@@ -119,7 +131,7 @@ class CitaServiceTest {
         assertEquals(54L, respuesta.id());
         assertEquals(EstadoCita.CONFIRMADA, respuesta.estado());
         verify(disponibilidad).estaDisponible(INICIO_FUTURO);
-        verify(citaDao).existeCitaFuturaConfirmada(USER_ID, AHORA, null);
+        verify(citaDao).buscarCitaFuturaConfirmada(USER_ID, AHORA, null);
         verify(citaDao).insertar(any(Cita.class));
     }
 
@@ -146,7 +158,8 @@ class CitaServiceTest {
     @Test
     void rechazaClienteConOtraCitaFuturaConfirmada() {
         when(disponibilidad.estaDisponible(INICIO_FUTURO)).thenReturn(true);
-        when(citaDao.existeCitaFuturaConfirmada(USER_ID, AHORA, null)).thenReturn(true);
+        when(citaDao.buscarCitaFuturaConfirmada(USER_ID, AHORA, null))
+                .thenReturn(Optional.of(cita(102L, USER_ID, INICIO_FUTURO, EstadoCita.CONFIRMADA)));
 
         assertThrows(CitaFuturaExistenteException.class,
                 () -> citaService.crearParaCliente(USER_ID, solicitud(INICIO_FUTURO)));
@@ -159,6 +172,7 @@ class CitaServiceTest {
         Cita confirmada = cita(101L, USER_ID, INICIO_FUTURO, EstadoCita.CONFIRMADA);
         Cita cancelada = cita(101L, USER_ID, INICIO_FUTURO, EstadoCita.CANCELADA);
         when(citaDao.buscarPorId(101L)).thenReturn(Optional.of(confirmada), Optional.of(cancelada));
+        when(citaDao.buscarPorIdParaActualizar(101L)).thenReturn(Optional.of(confirmada));
         when(citaDao.cancelarConfirmadaPorId(101L)).thenReturn(true);
 
         CitaResponse respuesta = citaService.cancelarPorCliente(USER_ID, 101L);
@@ -177,6 +191,8 @@ class CitaServiceTest {
         CitaService servicioDespuesDelLimite = servicioConClock(despuesDelLimite);
         when(citaDao.buscarPorId(101L)).thenReturn(Optional.of(
                 cita(101L, USER_ID, citaProxima, EstadoCita.CONFIRMADA)));
+        when(citaDao.buscarPorIdParaActualizar(101L)).thenReturn(Optional.of(
+                cita(101L, USER_ID, citaProxima, EstadoCita.CONFIRMADA)));
 
         assertThrows(CitaNoCancelableException.class,
                 () -> servicioDespuesDelLimite.cancelarPorCliente(USER_ID, 101L));
@@ -193,6 +209,7 @@ class CitaServiceTest {
         Cita confirmada = cita(101L, USER_ID, citaProxima, EstadoCita.CONFIRMADA);
         Cita cancelada = cita(101L, USER_ID, citaProxima, EstadoCita.CANCELADA);
         when(citaDao.buscarPorId(101L)).thenReturn(Optional.of(confirmada), Optional.of(cancelada));
+        when(citaDao.buscarPorIdParaActualizar(101L)).thenReturn(Optional.of(confirmada));
         when(citaDao.cancelarConfirmadaPorId(101L)).thenReturn(true);
 
         CitaResponse respuesta = servicioEnElLimite.cancelarPorCliente(USER_ID, 101L);
@@ -205,10 +222,27 @@ class CitaServiceTest {
     void clienteNoPuedeCancelarLaCitaDeOtraPersona() {
         when(citaDao.buscarPorId(101L)).thenReturn(Optional.of(
                 cita(101L, OTHER_USER_ID, INICIO_FUTURO, EstadoCita.CONFIRMADA)));
+        when(citaDao.buscarPorIdParaActualizar(101L)).thenReturn(Optional.of(
+                cita(101L, OTHER_USER_ID, INICIO_FUTURO, EstadoCita.CONFIRMADA)));
 
         assertThrows(CitaAjenaException.class,
                 () -> citaService.cancelarPorCliente(USER_ID, 101L));
 
+        verify(citaDao, never()).cancelarConfirmadaPorId(any());
+    }
+
+    @Test
+    void cancelarAbortaSiLaCitaCambioDeFechaDespuesDeLaLecturaPreliminar() {
+        LocalDateTime otraFecha = INICIO_FUTURO.plusDays(1);
+        when(citaDao.buscarPorId(101L)).thenReturn(Optional.of(
+                cita(101L, USER_ID, INICIO_FUTURO, EstadoCita.CONFIRMADA)));
+        when(citaDao.buscarPorIdParaActualizar(101L)).thenReturn(Optional.of(
+                cita(101L, USER_ID, otraFecha, EstadoCita.CONFIRMADA)));
+
+        assertThrows(CitaNoCancelableException.class,
+                () -> citaService.cancelarPorCliente(USER_ID, 101L));
+
+        verify(agendaDiaLockDao).bloquearFechas(List.of(INICIO_FUTURO.toLocalDate()));
         verify(citaDao, never()).cancelarConfirmadaPorId(any());
     }
 
@@ -219,6 +253,8 @@ class CitaServiceTest {
                 Instant.parse("2026-11-19T00:00:00Z"), MADRID);
         CitaService servicioDespuesDelLimite = servicioConClock(despuesDelLimite);
         when(citaDao.buscarPorId(101L)).thenReturn(Optional.of(
+                cita(101L, USER_ID, citaProxima, EstadoCita.CONFIRMADA)));
+        when(citaDao.buscarPorIdParaActualizar(101L)).thenReturn(Optional.of(
                 cita(101L, USER_ID, citaProxima, EstadoCita.CONFIRMADA)));
 
         assertThrows(CitaNoCancelableException.class,
@@ -233,9 +269,13 @@ class CitaServiceTest {
         Cita confirmada = cita(101L, USER_ID, citaProxima, EstadoCita.CONFIRMADA);
         Cita cancelada = cita(101L, USER_ID, citaProxima, EstadoCita.CANCELADA);
         when(citaDao.buscarPorId(101L)).thenReturn(Optional.of(confirmada), Optional.of(cancelada));
+        when(citaDao.buscarPorIdParaActualizar(101L)).thenReturn(Optional.of(confirmada));
         when(citaDao.cancelarConfirmadaPorId(101L)).thenReturn(true);
+        when(usuarios.obtenerDatosClientesPorIds(Set.of(USER_ID))).thenReturn(Map.of(
+                USER_ID, new UsuarioConsulta.DatosClienteCita(
+                        USER_ID, "Ana", "Pérez", "600000001", "ana@example.invalid")));
 
-        CitaResponse respuesta = citaService.cancelarPorAdministrador(101L);
+        CitaAdminResponse respuesta = citaService.cancelarPorAdministrador(101L);
 
         assertEquals(EstadoCita.CANCELADA, respuesta.estado());
         verify(citaDao).cancelarConfirmadaPorId(101L);
@@ -278,9 +318,9 @@ class CitaServiceTest {
         when(usuarios.obtenerDatosClientesPorIds(Set.of(USER_ID, OTHER_USER_ID)))
                 .thenReturn(Map.of(
                         USER_ID, new UsuarioConsulta.DatosClienteCita(
-                                USER_ID, "Ana", "Pérez", "600000001"),
+                                USER_ID, "Ana", "Pérez", "600000001", "ana@example.invalid"),
                         OTHER_USER_ID, new UsuarioConsulta.DatosClienteCita(
-                                OTHER_USER_ID, "Luis", "López", "600000002")));
+                                OTHER_USER_ID, "Luis", "López", "600000002", "luis@example.invalid")));
 
         var respuestas = citaService.consultarPorFecha(INICIO_FUTURO.toLocalDate(), null);
 
@@ -298,7 +338,8 @@ class CitaServiceTest {
         CitaService servicioEnVerano = servicioConClock(antesDelVerano);
         LocalDateTime ahoraEnVerano = LocalDateTime.of(2026, 6, 30, 10, 0);
         when(disponibilidad.estaDisponible(inicioVerano)).thenReturn(true);
-        when(citaDao.existeCitaFuturaConfirmada(USER_ID, ahoraEnVerano, null)).thenReturn(false);
+        when(citaDao.buscarCitaFuturaConfirmada(USER_ID, ahoraEnVerano, null))
+                .thenReturn(Optional.empty());
         when(citaDao.insertar(any(Cita.class))).thenReturn(53L);
 
         CitaResponse respuesta = servicioEnVerano.crearParaCliente(
@@ -314,9 +355,9 @@ class CitaServiceTest {
                 .thenReturn(Optional.of(new UsuarioConsulta.UsuarioActivoParaCita(USER_ID)));
         when(usuarios.obtenerDatosClientesPorIds(Set.of(USER_ID))).thenReturn(Map.of(
                 USER_ID, new UsuarioConsulta.DatosClienteCita(
-                        USER_ID, "Ana", "Pérez", "600000000")));
+                        USER_ID, "Ana", "Pérez", "600000000", "ana@example.invalid")));
         when(disponibilidad.estaDisponible(INICIO_FUTURO)).thenReturn(true);
-        when(citaDao.existeCitaFuturaConfirmada(USER_ID, AHORA, null)).thenReturn(false);
+        when(citaDao.buscarCitaFuturaConfirmada(USER_ID, AHORA, null)).thenReturn(Optional.empty());
         when(citaDao.insertar(any(Cita.class))).thenReturn(52L);
 
         var respuesta = citaService.crearParaAdministrador(
@@ -348,16 +389,71 @@ class CitaServiceTest {
         LocalDateTime fin = inicio.plusHours(1);
         Cita afectada = cita(103L, USER_ID, inicio, EstadoCita.CONFIRMADA);
         when(citaDao.buscarSolapamientosConfirmados(inicio, fin)).thenReturn(List.of(afectada));
+        when(citaDao.buscarSolapamientosConfirmadosParaActualizar(inicio, fin))
+                .thenReturn(List.of(afectada));
         when(citaDao.cancelarConfirmadasSolapadasEnIntervalo(inicio, fin)).thenReturn(1);
+        when(usuarios.obtenerDatosClientesPorIds(Set.of(USER_ID))).thenReturn(Map.of(
+                USER_ID, new UsuarioConsulta.DatosClienteCita(
+                        USER_ID, "Ana", "Pérez", "600000000", "ana@example.invalid")));
 
         List<CitaService.CitaAdminCancelacion> resultado =
                 citaService.cancelarPorBloqueo(inicio, fin);
 
         assertEquals(1, resultado.size());
         assertEquals(new CitaService.CitaAdminCancelacion(
-                103L, USER_ID, inicio, inicio.plusMinutes(40)), resultado.getFirst());
+                103L, USER_ID, "Ana", "Pérez", inicio, inicio.plusMinutes(40)),
+                resultado.getFirst());
         verify(citaDao).buscarSolapamientosConfirmados(inicio, fin);
         verify(citaDao).cancelarConfirmadasSolapadasEnIntervalo(inicio, fin);
+    }
+
+    @Test
+    void cancelarPorBloqueoOrdenaFechasUsuariosYCitasAntesDeActualizar() {
+        LocalDateTime inicio = LocalDateTime.of(2026, 11, 20, 23, 30);
+        LocalDateTime fin = LocalDateTime.of(2026, 11, 22, 0, 0);
+        Cita primera = cita(103L, OTHER_USER_ID, inicio, EstadoCita.CONFIRMADA);
+        Cita segunda = cita(104L, USER_ID, LocalDateTime.of(2026, 11, 21, 10, 0),
+                EstadoCita.CONFIRMADA);
+        when(citaDao.buscarSolapamientosConfirmados(inicio, fin))
+                .thenReturn(List.of(primera, segunda));
+        when(citaDao.buscarSolapamientosConfirmadosParaActualizar(inicio, fin))
+                .thenReturn(List.of(primera, segunda));
+        when(citaDao.bloquearUsuario(OTHER_USER_ID)).thenReturn(true);
+        when(citaDao.cancelarConfirmadasSolapadasEnIntervalo(inicio, fin)).thenReturn(2);
+        when(usuarios.obtenerDatosClientesPorIds(Set.of(USER_ID, OTHER_USER_ID))).thenReturn(Map.of(
+                USER_ID, new UsuarioConsulta.DatosClienteCita(
+                        USER_ID, "Ana", "Pérez", "600000000", "ana@example.invalid"),
+                OTHER_USER_ID, new UsuarioConsulta.DatosClienteCita(
+                        OTHER_USER_ID, "Luis", "García", "600000001", "luis@example.invalid")));
+
+        citaService.cancelarPorBloqueo(inicio, fin);
+
+        var orden = org.mockito.Mockito.inOrder(agendaDiaLockDao, citaDao);
+        orden.verify(agendaDiaLockDao).bloquearFechas(List.of(
+                LocalDateTime.of(2026, 11, 20, 0, 0).toLocalDate(),
+                LocalDateTime.of(2026, 11, 21, 0, 0).toLocalDate()));
+        orden.verify(citaDao).buscarSolapamientosConfirmados(inicio, fin);
+        orden.verify(citaDao).bloquearUsuario(USER_ID);
+        orden.verify(citaDao).bloquearUsuario(OTHER_USER_ID);
+        orden.verify(citaDao).buscarSolapamientosConfirmadosParaActualizar(inicio, fin);
+        orden.verify(citaDao).cancelarConfirmadasSolapadasEnIntervalo(inicio, fin);
+    }
+
+    @Test
+    void cancelarPorBloqueoRevierteSiLasCitasCambianTrasBloquearUsuarios() {
+        LocalDateTime inicio = INICIO_FUTURO;
+        LocalDateTime fin = inicio.plusMinutes(40);
+        Cita preliminar = cita(103L, USER_ID, inicio, EstadoCita.CONFIRMADA);
+        Cita modificada = cita(103L, OTHER_USER_ID, inicio, EstadoCita.CONFIRMADA);
+        when(citaDao.buscarSolapamientosConfirmados(inicio, fin))
+                .thenReturn(List.of(preliminar));
+        when(citaDao.buscarSolapamientosConfirmadosParaActualizar(inicio, fin))
+                .thenReturn(List.of(modificada));
+
+        assertThrows(CancelacionBloqueoInconsistenteException.class,
+                () -> citaService.cancelarPorBloqueo(inicio, fin));
+
+        verify(citaDao, never()).cancelarConfirmadasSolapadasEnIntervalo(any(), any());
     }
 
     private CitaService servicioConClock(Clock clock) {
@@ -366,10 +462,12 @@ class CitaServiceTest {
         beanFactory.addBean("usuarios", usuarios);
         return new CitaService(
                 citaDao,
+                agendaDiaLockDao,
                 new HorarioProperties(),
                 beanFactory.getBeanProvider(DisponibilidadConsulta.class),
                 beanFactory.getBeanProvider(UsuarioConsulta.class),
-                clock
+                clock,
+                eventPublisher
         );
     }
 

@@ -213,7 +213,7 @@ class AuthServiceTest {
     }
 
     @Test
-    void rolAdminGuardadoEnMySqlNoAutorizaUnUidDistintoNiConConfiguracionVacia() {
+    void rolAdminGuardadoEnMySqlSeConservaSinAsignarloPorCorreo() {
         FirebaseIdentity identity = new FirebaseIdentity(
                 "uid-cliente", "cliente@example.com", "Cliente", true);
         Usuario usuarioAdminEnBase = new Usuario(5L, identity.uid(), "Cliente", "Sin especificar",
@@ -221,10 +221,10 @@ class AuthServiceTest {
         when(usuarios.buscarPorFirebaseUid(identity.uid())).thenReturn(Optional.of(usuarioAdminEnBase));
         when(reservasCorreo.buscarReservaActiva(5L, identity.email())).thenReturn(Optional.empty());
 
-        assertEquals(Rol.CLIENTE, authService.autenticar(identity).rol());
+        assertEquals(Rol.ADMIN, authService.autenticar(identity).rol());
 
         AuthService servicioConOtroUid = servicio("uid-barbero");
-        assertEquals(Rol.CLIENTE, servicioConOtroUid.autenticar(identity).rol());
+        assertEquals(Rol.ADMIN, servicioConOtroUid.autenticar(identity).rol());
     }
 
     @Test

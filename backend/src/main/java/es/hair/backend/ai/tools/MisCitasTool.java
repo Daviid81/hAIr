@@ -8,11 +8,9 @@ import es.hair.backend.ai.AiTool;
 import es.hair.backend.ai.ToolContext;
 import es.hair.backend.ai.port.CitaResumen;
 import es.hair.backend.ai.port.CitasPort;
-import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 @Component
-@Profile("ia-stub")
 public class MisCitasTool implements AiTool {
 
     private final ObjectMapper mapper;
@@ -33,7 +31,7 @@ public class MisCitasTool implements AiTool {
         return """
             {
               "name": "mis_citas",
-              "description": "Devuelve las citas futuras confirmadas del cliente que está conversando. Úsala cuando pregunte por su cita."
+              "description": "Consulta la próxima cita y el historial de citas del cliente autenticado. Úsala siempre que pregunte por sus citas, reservas o historial."
             }
             """;
     }
@@ -42,13 +40,11 @@ public class MisCitasTool implements AiTool {
     public ObjectNode execute(JsonNode args, ToolContext ctx) {
         ArrayNode lista = mapper.createArrayNode();
         // usuarioId: sale del contexto autenticado, nunca de los argumentos que genera el modelo.
-        for (CitaResumen c : citas.citasProximas(ctx.usuarioId())) {
+        for (CitaResumen c : citas.citasDelUsuario(ctx.usuarioId())) {
             ObjectNode n = lista.addObject();
-            n.put("id", c.id());
             n.put("inicio", c.inicio().toString());
             n.put("estado", c.estado());
             n.put("cancelable", c.cancelable());
-            n.put("limiteCancelacion", c.limiteCancelacion().toString());
         }
         ObjectNode resultado = mapper.createObjectNode();
         resultado.set("citas", lista);

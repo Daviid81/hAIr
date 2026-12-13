@@ -1,6 +1,16 @@
 package es.hair.backend.citas;
 
+import com.zaxxer.hikari.HikariDataSource;
+import es.hair.backend.auth.Usuario;
+import es.hair.backend.auth.UsuarioDao;
 import es.hair.backend.citas.CitasDtos.CitaResponse;
+import es.hair.backend.citas.CitasDtos.ReservaRequest;
+import es.hair.backend.citas.dto.CrearCitaRequest;
+import es.hair.backend.citas.integration.DisponibilidadConsulta;
+import es.hair.backend.citas.integration.UsuarioConsulta;
+import es.hair.backend.citas.integration.UsuarioConsulta.DatosClienteCita;
+import es.hair.backend.citas.integration.UsuarioConsulta.UsuarioActivoParaCita;
+import es.hair.backend.citas.service.CitaService;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
@@ -9,14 +19,17 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.Timeout;
+import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.datasource.DataSourceUtils;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.context.annotation.Primary;
 
-import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -27,7 +40,8 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -40,6 +54,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -53,11 +68,9 @@ import static org.junit.jupiter.api.Assertions.fail;
  * se ejecute ningún test ni ninguna escritura.</p>
  *
  * <p>
- * <strong>Transacciones:</strong> cada participante concurrente abre su propia transacción
- * mediante un {@link TransactionTemplate} con {@code PROPAGATION_REQUIRES_NEW}. La clase de
- * test no es transaccional, así que ninguna operación hereda la transacción del test. El
- * código de reserva y cancelación replica el orden de operaciones de {@code CitasService}
- * sobre {@link CitasDao}, usando el mismo SQL de producción.</p>
+ * <strong>Transacciones:</strong> cada participante concurrente invoca el bean real
+ * {@code CitasService} desde un hilo distinto. La clase de test no es transaccional, así que
+ * las operaciones atraviesan el proxy de Spring y gestionan sus propias transacciones.</p>
  *
  * <p>
  * <strong>Datos propios:</strong> usuarios, usuario de apoyo y filas de
@@ -65,9 +78,9 @@ import static org.junit.jupiter.api.Assertions.fail;
  * exclusivamente por los IDs capturados al crearlos; nunca por patrones {@code LIKE}.</p>
  *
  * <p>
- * <strong>Bloqueos:</strong> se comprueba con {@code IS_FREE_LOCK} que los nombres de bloqueo
- * de los huecos usados quedan libres tras confirmar o revertir. La prueba no libera bloqueos
- * de otras sesiones: la liberación corresponde al código de producción.</p>
+ * <strong>Bloqueos:</strong> se comprueba en {@code performance_schema.data_locks} que los
+ * bloqueos InnoDB de agenda quedan libres tras confirmar o revertir. La prueba nunca libera
+ * bloqueos pertenecientes a otras sesiones.</p>
  *
  * <p>
  * <strong>Ejecución:</strong> debe ejecutarse con {@code forkCount=0}, porque los hilos de
@@ -75,6 +88,7 @@ import static org.junit.jupiter.api.Assertions.fail;
  * variables de entorno en los procesos hijos.</p>
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK)
+@Import(CitasServiceConcurrencyIntegrationTest.AlternativePathDependencies.class)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @Timeout(value = 5, unit = TimeUnit.MINUTES)
 class CitasServiceConcurrencyIntegrationTest {
@@ -92,15 +106,16 @@ class CitasServiceConcurrencyIntegrationTest {
             LocalTime.of(18, 10), LocalTime.of(18, 50));
 
     @Autowired
-    private CitasDao citasDao;
+    private CitasService citasService;
 
     @Autowired
-    private DataSource dataSource;
+    private CitaService citaServiceAlternativo;
 
     @Autowired
-    private PlatformTransactionManager transactionManager;
+    private HikariDataSource dataSource;
 
-    private TransactionTemplate transaccion;
+    @Value("${spring.datasource.url}")
+    private String datasourceUrl;
 
     private ExecutorService ejecutor;
 
@@ -118,8 +133,8 @@ class CitasServiceConcurrencyIntegrationTest {
     /** IDs de los usuarios creados por esta ejecución. */
     private final List<Long> usuariosCreados = new ArrayList<>();
 
-    /** Identidades de las conexiones usadas por las operaciones concurrentes de cada test. */
-    private final Set<Integer> conexionesUsadas = ConcurrentHashMap.newKeySet();
+    /** Fechas cuyos bloqueos de agenda pudo crear esta ejecución. */
+    private final Set<LocalDate> fechasAgendaCreadas = ConcurrentHashMap.newKeySet();
 
     static boolean esBaseExclusivaDePruebas(String base) {
         return BASE_EXCLUSIVA.equals(base);
@@ -127,21 +142,23 @@ class CitasServiceConcurrencyIntegrationTest {
 
     @BeforeAll
     void comprobarBaseExclusivaDePruebas() throws SQLException {
-        String base = nombreDeBase();
+        String base = nombreBaseConfigurada();
         Assumptions.assumeTrue(esBaseExclusivaDePruebas(base),
                 () -> "CitasServiceConcurrencyIntegrationTest escribe datos de prueba y solo se "
                 + "ejecuta sobre la base exclusiva '" + BASE_EXCLUSIVA
                 + "'. Base configurada: '" + base + "'.");
+        assertTrue(AopUtils.isAopProxy(citasService),
+                "Las operaciones deben invocar el servicio a través del proxy transaccional de Spring");
+        assertTrue(dataSource.getMaximumPoolSize() >= HILOS,
+                "El pool debe permitir una conexión independiente por hilo concurrente");
+        comprobarBaseDePruebasVacia();
         ejecucion = UUID.randomUUID().toString();
         crearUsuarioDeApoyo();
     }
 
     @BeforeEach
     void prepararEjecutor() {
-        transaccion = new TransactionTemplate(transactionManager);
-        transaccion.setPropagationBehavior(TransactionTemplate.PROPAGATION_REQUIRES_NEW);
         ejecutor = Executors.newFixedThreadPool(HILOS);
-        conexionesUsadas.clear();
     }
 
     @AfterEach
@@ -149,16 +166,27 @@ class CitasServiceConcurrencyIntegrationTest {
         if (ejecutor == null) {
             return;
         }
-        ejecutor.shutdownNow();
-        ejecutor.awaitTermination(30, TimeUnit.SECONDS);
+        ejecutor.shutdown();
+        if (!ejecutor.awaitTermination(30, TimeUnit.SECONDS)) {
+            ejecutor.shutdownNow();
+            if (!ejecutor.awaitTermination(30, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("Los hilos de integración no terminaron de forma segura");
+            }
+        }
     }
 
     @AfterAll
     void limpiarDatosPropios() throws SQLException {
+        Assumptions.assumeTrue(esBaseExclusivaDePruebas(nombreBaseConfigurada()),
+                "Se omite la limpieza: la URL configurada no apunta a la base exclusiva de pruebas.");
         Assumptions.assumeTrue(esBaseExclusivaDePruebas(nombreDeBase()),
                 "Se omite la limpieza: la base configurada no es exclusiva de pruebas.");
         limpiarArchivosCreados();
         limpiarUsuariosCreados();
+        assertEquals(0, bloqueosAgendaActivos(),
+                "La ejecución dejó bloqueos InnoDB de agenda activos");
+        limpiarFechasAgenda();
+        comprobarBaseDePruebasVacia();
     }
 
     // ------------------------------------------------------------------
@@ -180,9 +208,6 @@ class CitasServiceConcurrencyIntegrationTest {
 
         assertTrue(exitos == 1 && conflictos == 1,
                 () -> "Se esperaba una reserva correcta y un conflicto, pero fueron: " + describir(resultados));
-        assertEquals(HILOS, conexionesUsadas.size(),
-                "Cada operacion concurrente debe usar una conexion propia");
-
         CitaResponse reserva = resultados.stream()
                 .filter(Resultado::correcta)
                 .map(Resultado::respuesta)
@@ -196,6 +221,8 @@ class CitasServiceConcurrencyIntegrationTest {
         assertEquals(reserva.id(), delHueco.getFirst().id());
         assertEquals("CONFIRMADA", delHueco.getFirst().estado());
         assertEquals(inicio.plusMinutes(DURACION_CITA_MINUTOS), delHueco.getFirst().fin());
+        assertEquals(0, bloqueosAgendaActivos(),
+                "Las transacciones concurrentes deben liberar sus bloqueos de agenda");
 
         long citasTotales = 0;
         for (Long usuario : usuarios) {
@@ -223,9 +250,6 @@ class CitasServiceConcurrencyIntegrationTest {
 
         assertTrue(exitos == 1 && conflictos == 1,
                 () -> "Un usuario solo puede tener una cita futura confirmada: " + describir(resultados));
-        assertEquals(HILOS, conexionesUsadas.size(),
-                "Cada operacion concurrente debe usar una conexion propia");
-
         List<Row> citas = todasLasCitasDelUsuario(usuario);
         assertEquals(1, citas.size(), "El usuario no puede quedar con dos citas futuras confirmadas");
         assertEquals("CONFIRMADA", citas.getFirst().estado());
@@ -239,12 +263,124 @@ class CitasServiceConcurrencyIntegrationTest {
         assertEquals(1, count("SELECT COUNT(*) FROM cita WHERE usuario_id", usuario),
                 "No debe quedar ninguna cita oculta adicional del usuario");
 
-        // Tras completarse ambas transacciones, ninguno de los dos huecos debe seguir bloqueado.
-        for (LocalDateTime hueco : huecos) {
-            List<String> ocupados = nombresDeReservaOcupados(hueco);
-            assertTrue(ocupados.isEmpty(),
-                    () -> "Ningun hueco usado debe quedar bloqueado: " + ocupados);
-        }
+        assertEquals(0, bloqueosAgendaActivos(),
+                "Las transacciones concurrentes deben liberar sus bloqueos de agenda");
+    }
+
+    @Test
+    void elFlujoAlternativoYElPrincipalNoReservanElMismoHueco() throws Exception {
+        asegurarArchivoBloqueoDelMesActualYSiguiente();
+        List<Long> usuarios = List.of(crearUsuario(), crearUsuario());
+        LocalDateTime inicio = proximoHuecoDeLunesAViernesLibre();
+        fechasAgendaCreadas.add(inicio.toLocalDate());
+
+        List<Resultado> resultados = lanzarSimultaneamente(2, indice -> {
+            Long usuarioId = usuarios.get(indice);
+            if (indice == 0) {
+                return citasService.reservar(
+                        usuarioId, new ReservaRequest(inicio.toLocalDate(), inicio.toLocalTime()));
+            }
+            es.hair.backend.citas.dto.CitaResponse respuesta =
+                    citaServiceAlternativo.crearParaCliente(
+                            usuarioId, new CrearCitaRequest(inicio.toLocalDate(), inicio.toLocalTime()));
+            return new CitaResponse(
+                    respuesta.id(),
+                    respuesta.inicio(),
+                    respuesta.fin(),
+                    respuesta.estado().name(),
+                    respuesta.cancelable(),
+                    respuesta.limiteCancelacion());
+        });
+
+        assertEquals(1, resultados.stream().filter(Resultado::correcta).count(),
+                () -> "Los dos servicios deben compartir el bloqueo del hueco: " + describir(resultados));
+        assertEquals(1, resultados.stream().filter(resultado ->
+                        esConflictoDeNegocio(resultado.error())
+                                || resultado.error() instanceof es.hair.backend.citas.exception.HuecoNoDisponibleException)
+                        .count(),
+                () -> "El servicio perdedor debe informar un conflicto de disponibilidad: "
+                        + describir(resultados));
+        assertEquals(1, citasDelHueco(inicio).size(),
+                "Los dos servicios no pueden confirmar citas solapadas");
+        assertEquals(0, bloqueosAgendaActivos(),
+                "Los dos servicios deben liberar los bloqueos InnoDB al finalizar");
+    }
+
+    @Test
+    void losDosFlujosSerializanReservasDistintasDelMismoUsuario() throws Exception {
+        asegurarArchivoBloqueoDelMesActualYSiguiente();
+        Long usuario = crearUsuario();
+        List<LocalDateTime> huecos = proximosDosHuecosDeLunesAViernesLibres();
+        fechasAgendaCreadas.add(huecos.get(0).toLocalDate());
+        fechasAgendaCreadas.add(huecos.get(1).toLocalDate());
+
+        List<Resultado> resultados = lanzarSimultaneamente(2, indice -> {
+            LocalDateTime inicio = huecos.get(indice);
+            if (indice == 0) {
+                return citasService.reservar(
+                        usuario, new ReservaRequest(inicio.toLocalDate(), inicio.toLocalTime()));
+            }
+            es.hair.backend.citas.dto.CitaResponse respuesta =
+                    citaServiceAlternativo.crearParaCliente(
+                            usuario, new CrearCitaRequest(inicio.toLocalDate(), inicio.toLocalTime()));
+            return new CitaResponse(
+                    respuesta.id(),
+                    respuesta.inicio(),
+                    respuesta.fin(),
+                    respuesta.estado().name(),
+                    respuesta.cancelable(),
+                    respuesta.limiteCancelacion());
+        });
+
+        assertEquals(1, resultados.stream().filter(Resultado::correcta).count(),
+                () -> "Solo una transacción puede crear la cita futura del usuario: "
+                        + describir(resultados));
+        assertEquals(1, resultados.stream().filter(resultado ->
+                        esConflictoDeNegocio(resultado.error())
+                                || resultado.error() instanceof es.hair.backend.citas.exception.CitaFuturaExistenteException)
+                        .count(),
+                () -> "El segundo servicio debe detectar la cita futura: " + describir(resultados));
+        assertEquals(1, todasLasCitasDelUsuario(usuario).size(),
+                "El usuario no puede quedar con reservas de ambos flujos");
+        assertEquals(0, bloqueosAgendaActivos(),
+                "Los dos servicios deben liberar los bloqueos InnoDB al finalizar");
+    }
+
+    @Test
+    void losDosFlujosSerializanLaCancelacionDeLaMismaCita() throws Exception {
+        asegurarArchivoBloqueoDelMesActualYSiguiente();
+        Long usuario = crearUsuario();
+        LocalDateTime inicio = proximoHuecoDeLunesAViernesLibre();
+        CitaResponse creada = reservar(usuario, inicio);
+
+        List<Resultado> resultados = lanzarSimultaneamente(2, indice -> {
+            if (indice == 0) {
+                return citasService.cancelar(usuario, creada.id());
+            }
+            es.hair.backend.citas.dto.CitaResponse respuesta =
+                    citaServiceAlternativo.cancelarPorCliente(usuario, creada.id());
+            return new CitaResponse(
+                    respuesta.id(),
+                    respuesta.inicio(),
+                    respuesta.fin(),
+                    respuesta.estado().name(),
+                    respuesta.cancelable(),
+                    respuesta.limiteCancelacion());
+        });
+
+        assertEquals(1, resultados.stream().filter(Resultado::correcta).count(),
+                () -> "Solo una cancelación debe cambiar el estado: " + describir(resultados));
+        assertEquals(1, resultados.stream().filter(resultado ->
+                        esConflictoDeNegocio(resultado.error())
+                                || resultado.error() instanceof es.hair.backend.citas.exception.CitaNoCancelableException)
+                        .count(),
+                () -> "El segundo flujo debe detectar que la cita ya fue cancelada: "
+                        + describir(resultados));
+        List<Row> citas = citasDelHueco(inicio);
+        assertEquals(1, citas.size(), "La cita cancelada debe conservarse en el historial");
+        assertEquals("CANCELADA", citas.getFirst().estado());
+        assertEquals(0, bloqueosAgendaActivos(),
+                "Los dos servicios deben liberar los bloqueos InnoDB al finalizar");
     }
 
     // ------------------------------------------------------------------
@@ -267,8 +403,6 @@ class CitasServiceConcurrencyIntegrationTest {
 
         assertTrue(exitos == 1 && conflictos == 1,
                 () -> "Solo una cancelacion puede modificar la cita: " + describir(resultados));
-        assertEquals(HILOS, conexionesUsadas.size(),
-                "Cada cancelacion concurrente debe usar una conexion propia");
         assertEquals("CANCELADA",
                 resultados.stream().filter(Resultado::correcta)
                         .map(Resultado::respuesta).findFirst().orElseThrow().estado());
@@ -282,35 +416,38 @@ class CitasServiceConcurrencyIntegrationTest {
     }
 
     // ------------------------------------------------------------------
-    // Escenario 4: bloqueo GET_LOCK liberado tras confirmar la transacción
+    // Escenario 4: bloqueo InnoDB liberado tras confirmar la transacción
     // ------------------------------------------------------------------
 
     @Test
-    void elBloqueoAsesoradoSeLiberaTrasConfirmarLaTransaccion() throws Exception {
+    void elBloqueoDeAgendaSeLiberaTrasConfirmarLaTransaccion() throws Exception {
         asegurarArchivoBloqueoDelMesActualYSiguiente();
         Long usuario = crearUsuario();
         LocalDateTime inicio = proximoHuecoDeLunesAViernesLibre();
 
         reservar(usuario, inicio);
 
-        List<String> ocupados = nombresDeReservaOcupados(inicio);
-        assertTrue(ocupados.isEmpty(),
-                () -> "Tras confirmar la transaccion deben quedar libres los bloqueos del hueco: "
-                + ocupados);
+        assertEquals(0, bloqueosAgendaActivos(),
+                "Tras confirmar la transacción deben quedar libres los bloqueos InnoDB");
+        assertEquals(1, count("SELECT COUNT(*) FROM agenda_dia_lock WHERE fecha", inicio.toLocalDate()),
+                "La fila idempotente de agenda debe persistir después del commit");
         assertEquals(1, count("SELECT COUNT(*) FROM cita WHERE inicio", inicio),
                 "La reserva confirmada debe persistir exactamente una cita");
     }
 
     // ------------------------------------------------------------------
-    // Escenario 5: bloqueo GET_LOCK liberado tras revertir la transacción
+    // Escenario 5: bloqueo InnoDB liberado tras revertir la transacción
     // ------------------------------------------------------------------
 
     @Test
-    void elBloqueoAsesoradoSeLiberaTrasRevertirLaTransaccion() throws Exception {
+    void elBloqueoDeAgendaSeLiberaTrasRevertirLaTransaccion() throws Exception {
         asegurarArchivoBloqueoDelMesActualYSiguiente();
         Long usuario = crearUsuario();
         LocalDateTime inicio = proximoHuecoDeLunesAViernesLibre();
         CitaResponse cita = reservar(usuario, inicio);
+        LocalDate siguienteFecha = inicio.plusDays(1).toLocalDate();
+        int locksFechaSiguienteAntes = count(
+                "SELECT COUNT(*) FROM agenda_dia_lock WHERE fecha", siguienteFecha);
 
         // Una segunda reserva del mismo usuario con cita futura confirmada adquiere sus
         // bloqueos y revierte la transaccion al lanzar 409.
@@ -318,9 +455,11 @@ class CitasServiceConcurrencyIntegrationTest {
                 CitasException.class, () -> reservar(usuario, inicio.plusDays(1)));
         assertEquals(HttpStatus.CONFLICT, conflicto.status());
 
-        List<String> ocupados = nombresDeReservaOcupados(inicio);
-        assertTrue(ocupados.isEmpty(),
-                () -> "Tras revertir la transaccion no deben quedar bloqueos propios: " + ocupados);
+        assertEquals(0, bloqueosAgendaActivos(),
+                "Tras revertir la transacción deben quedar libres los bloqueos InnoDB");
+        assertEquals(locksFechaSiguienteAntes,
+                count("SELECT COUNT(*) FROM agenda_dia_lock WHERE fecha", siguienteFecha),
+                "El rollback debe deshacer la fila de agenda creada por la transacción fallida");
 
         List<Row> filas = citasDelHueco(inicio);
         assertEquals(1, filas.size(), "El rollback no debe dejar citas parciales");
@@ -329,113 +468,35 @@ class CitasServiceConcurrencyIntegrationTest {
     }
 
     // ------------------------------------------------------------------
-    // Operaciones equivalentes a CitasService (mismo SQL de produccion)
+    // Invocaciones al servicio productivo
     // ------------------------------------------------------------------
 
-    /**
-     * Replica {@code CitasService.reservar} dentro de una transaccion propia: comprueba cita
-     * futura confirmada, valida disponibilidad e inserta la cita de 40 minutos.
-     */
     private CitaResponse reservar(Long usuarioId, LocalDateTime inicio) {
-        return transaccion.execute(status -> {
-            try {
-                Connection conexion = DataSourceUtils.getConnection(dataSource);
-                conexionesUsadas.add(System.identityHashCode(conexion));
-                LocalDateTime ahora = LocalDateTime.now(ZONA);
-                if (!inicio.isAfter(ahora)) {
-                    throw new CitasException(HttpStatus.BAD_REQUEST,
-                            "No se puede reservar un hueco que ya ha pasado.");
-                }
-                if (citasDao.existeCitaFuturaConfirmada(conexion, usuarioId, ahora)) {
-                    throw new CitasException(HttpStatus.CONFLICT,
-                            "Ya tienes una cita futura confirmada. Cancelala antes de reservar otra.");
-                }
-                List<LocalTime> disponibles = huecosDisponibles(conexion, inicio.toLocalDate(), ahora);
-                if (!disponibles.contains(inicio.toLocalTime())) {
-                    throw new CitasException(HttpStatus.CONFLICT,
-                            "Ese hueco ya no esta disponible. Actualiza el calendario y elige otro.");
-                }
-                LocalDateTime fin = inicio.plusMinutes(DURACION_CITA_MINUTOS);
-                long id = citasDao.insertarCita(conexion, usuarioId, inicio, fin);
-                return respuesta(id, inicio, fin, "CONFIRMADA");
-            } catch (SQLException e) {
-                throw new RuntimeException("Fallo al reservar en la prueba", e);
-            }
-        });
+        fechasAgendaCreadas.add(inicio.toLocalDate());
+        return citasService.reservar(
+                usuarioId, new ReservaRequest(inicio.toLocalDate(), inicio.toLocalTime()));
     }
 
-    /**
-     * Replica {@code CitasService.cancelar}: lee la cita con {@code FOR UPDATE}, valida estado
-     * y plazo de cancelacion y la marca CANCELADA.
-     */
     private CitaResponse cancelar(Long usuarioId, long citaId) {
-        return transaccion.execute(status -> {
-            try {
-                Connection conexion = DataSourceUtils.getConnection(dataSource);
-                conexionesUsadas.add(System.identityHashCode(conexion));
-                CitasDao.CitaFila cita = citasDao.buscarCitaDeUsuario(conexion, citaId, usuarioId)
-                        .orElseThrow(() -> new CitasException(HttpStatus.NOT_FOUND,
-                                "No se encontro una cita con ese identificador para tu cuenta."));
-                if (!"CONFIRMADA".equals(cita.estado())) {
-                    throw new CitasException(HttpStatus.CONFLICT, "La cita ya no esta confirmada.");
+        fechasAgendaCreadas.add(inicioDeCita(usuarioId, citaId).toLocalDate());
+        return citasService.cancelar(usuarioId, citaId);
+    }
+
+    private LocalDateTime inicioDeCita(long usuarioId, long citaId) {
+        try (Connection connection = dataSource.getConnection();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT inicio FROM cita WHERE id = ? AND usuario_id = ?")) {
+            statement.setLong(1, citaId);
+            statement.setLong(2, usuarioId);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                if (!resultSet.next()) {
+                    throw new IllegalStateException("La cita de prueba no existe antes de cancelarla");
                 }
-                LocalDateTime ahora = LocalDateTime.now(ZONA);
-                LocalDateTime limite = limiteCancelacion(cita.inicio());
-                if (!ahora.isBefore(cita.inicio()) || ahora.isAfter(limite)) {
-                    throw new CitasException(HttpStatus.CONFLICT,
-                            "La cita solo se puede cancelar hasta las 23:59 del penultimo dia anterior.");
-                }
-                if (citasDao.cancelarCita(conexion, citaId, usuarioId) != 1) {
-                    throw new CitasException(HttpStatus.CONFLICT, "La cita ya no se puede cancelar.");
-                }
-                return respuesta(cita.id(), cita.inicio(), cita.fin(), "CANCELADA");
-            } catch (SQLException e) {
-                throw new RuntimeException("Fallo al cancelar en la prueba", e);
+                return resultSet.getObject(1, LocalDateTime.class);
             }
-        });
-    }
-
-    /** Calcula los inicios libres de una fecha con el mismo criterio que HorarioCitas. */
-    private List<LocalTime> huecosDisponibles(Connection conexion, LocalDate fecha, LocalDateTime ahora)
-            throws SQLException {
-        if (citasDao.buscarDiasBloqueados(conexion, fecha, fecha).contains(fecha)) {
-            return List.of();
+        } catch (SQLException e) {
+            throw new IllegalStateException("No se pudo identificar la fecha de la cita de prueba", e);
         }
-        if (fecha.getDayOfWeek().getValue() >= 6) {
-            return List.of();
-        }
-        List<CitasDao.IntervaloCita> ocupadas = citasDao.buscarCitasConfirmadas(
-                conexion, fecha.atStartOfDay(), fecha.plusDays(1).atStartOfDay());
-        List<CitasDao.BloqueoHorario> bloqueos =
-                citasDao.buscarBloqueosHorario(conexion, fecha, fecha).getOrDefault(fecha, List.of());
-        List<LocalTime> libres = new ArrayList<>();
-        for (LocalTime hora : INICIOS) {
-            LocalDateTime candidato = fecha.atTime(hora);
-            LocalDateTime candidatoFin = candidato.plusMinutes(DURACION_CITA_MINUTOS);
-            boolean solapa = ocupadas.stream().anyMatch(cita ->
-                    candidato.isBefore(cita.fin()) && candidatoFin.isAfter(cita.inicio()));
-            boolean bloqueado = bloqueos.stream().anyMatch(bloqueo ->
-                    candidato.isBefore(fecha.atTime(bloqueo.fin()))
-                            && candidatoFin.isAfter(fecha.atTime(bloqueo.inicio())));
-            if (candidato.isAfter(ahora) && !solapa && !bloqueado) {
-                libres.add(hora);
-            }
-        }
-        return libres;
-    }
-
-    private static CitaResponse respuesta(long id, LocalDateTime inicio, LocalDateTime fin, String estado) {
-        return new CitaResponse(
-                id,
-                inicio.atZone(ZONA).toOffsetDateTime(),
-                fin.atZone(ZONA).toOffsetDateTime(),
-                estado,
-                "CONFIRMADA".equals(estado),
-                limiteCancelacion(inicio).atZone(ZONA).toOffsetDateTime());
-    }
-
-    private static LocalDateTime limiteCancelacion(LocalDateTime inicio) {
-        return inicio.toLocalDate().minusDays(2).atTime(23, 59, 59, 999_999_999);
     }
 
     // ------------------------------------------------------------------
@@ -468,9 +529,8 @@ class CitasServiceConcurrencyIntegrationTest {
     }
 
     /**
-     * Lanza todas las operaciones a la vez. Cada hilo obtiene su propia conexion al abrir su
-     * {@link TransactionTemplate} con {@code REQUIRES_NEW}; la identidad de esas conexiones se
-     * registra para comprobar que son distintas.
+     * Lanza todas las operaciones a la vez desde hilos distintos. El servicio inicia una
+     * transacción mediante su proxy Spring y el gestor vincula una conexión a cada hilo.
      */
     private List<Resultado> lanzarSimultaneamente(int participantes, Operacion operacion)
             throws Exception {
@@ -487,20 +547,35 @@ class CitasServiceConcurrencyIntegrationTest {
                     throw new IllegalStateException("Los hilos de la prueba no arrancaron a tiempo");
                 }
                 barrera.await(30, TimeUnit.SECONDS);
+                assertFalse(org.springframework.transaction.support.TransactionSynchronizationManager
+                                .isActualTransactionActive(),
+                        "Cada hilo debe comenzar fuera de una transacción heredada");
                 try {
                     return new Resultado(operacion.ejecutar(posicion), null);
-                } catch (Throwable error) {
+                } catch (RuntimeException error) {
                     return new Resultado(null, error);
+                } finally {
+                    assertFalse(org.springframework.transaction.support.TransactionSynchronizationManager
+                                    .isActualTransactionActive(),
+                            "La transacción del servicio debe finalizar en el mismo hilo");
                 }
             }));
         }
 
+        AtomicInteger maxConexionesActivas = new AtomicInteger();
+        while (futuros.stream().anyMatch(futuro -> !futuro.isDone())) {
+            maxConexionesActivas.accumulateAndGet(
+                    dataSource.getHikariPoolMXBean().getActiveConnections(), Math::max);
+            Thread.sleep(2);
+        }
         List<Resultado> resultados = new ArrayList<>();
         for (Future<Resultado> futuro : futuros) {
             resultados.add(futuro.get(60, TimeUnit.SECONDS));
         }
         assertEquals(participantes, hilos.size(),
                 "Cada operacion concurrente debe ejecutarse en un hilo distinto");
+        assertTrue(maxConexionesActivas.get() >= participantes,
+                "Las transacciones concurrentes deben usar conexiones independientes del pool");
         return resultados;
     }
 
@@ -508,6 +583,45 @@ class CitasServiceConcurrencyIntegrationTest {
 
         boolean correcta() {
             return error == null && respuesta != null;
+        }
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class AlternativePathDependencies {
+
+        @Bean
+        @Primary
+        DisponibilidadConsulta disponibilidadConsulta(CitasService citasService) {
+            return inicio -> citasService.huecosDisponibles(inicio.toLocalDate())
+                    .contains(inicio.toLocalTime());
+        }
+
+        @Bean
+        @Primary
+        UsuarioConsulta usuarioConsulta(UsuarioDao usuarioDao) {
+            return new UsuarioConsulta() {
+                @Override
+                public Optional<UsuarioActivoParaCita> obtenerUsuarioActivoParaCita(Long usuarioId) {
+                    return usuarioDao.buscarPorId(usuarioId)
+                            .filter(Usuario::activo)
+                            .map(usuario -> new UsuarioActivoParaCita(usuario.id()));
+                }
+
+                @Override
+                public Map<Long, DatosClienteCita> obtenerDatosClientesPorIds(Set<Long> usuarioIds) {
+                    return usuarioIds.stream()
+                            .map(usuarioDao::buscarPorId)
+                            .flatMap(Optional::stream)
+                            .collect(java.util.stream.Collectors.toUnmodifiableMap(
+                                    Usuario::id,
+                                    usuario -> new DatosClienteCita(
+                                            usuario.id(),
+                                            usuario.nombre(),
+                                            usuario.apellidos(),
+                                            usuario.telefono(),
+                                            usuario.email())));
+                }
+            };
         }
     }
 
@@ -595,26 +709,21 @@ class CitasServiceConcurrencyIntegrationTest {
         }
     }
 
-    /**
-     * Devuelve los nombres de bloqueo propios del hueco que siguen ocupados. Solo consulta
-     * {@code IS_FREE_LOCK} sobre nombres conocidos: no libera bloqueos de otras sesiones.
-     */
-    private List<String> nombresDeReservaOcupados(LocalDateTime inicio) throws SQLException {
-        List<String> ocupados = new ArrayList<>();
-        String nombre = "hair:reserva:hueco:" + inicio;
+    private int bloqueosAgendaActivos() throws SQLException {
         try (Connection connection = dataSource.getConnection();
-             PreparedStatement statement = connection.prepareStatement("SELECT IS_FREE_LOCK(?)")) {
-            statement.setString(1, nombre);
-            try (ResultSet resultSet = statement.executeQuery()) {
-                if (!resultSet.next()) {
-                    throw new SQLException("IS_FREE_LOCK no devolvio resultado");
-                }
-                if (resultSet.getInt(1) != 1) {
-                    ocupados.add(nombre);
-                }
+             PreparedStatement statement = connection.prepareStatement("""
+                     SELECT COUNT(*)
+                     FROM performance_schema.data_locks
+                     WHERE OBJECT_SCHEMA = DATABASE()
+                       AND OBJECT_NAME = 'agenda_dia_lock'
+                       AND LOCK_STATUS = 'GRANTED'
+                     """);
+             ResultSet resultSet = statement.executeQuery()) {
+            if (!resultSet.next()) {
+                throw new SQLException("No se pudo comprobar el estado de los bloqueos InnoDB");
             }
+            return resultSet.getInt(1);
         }
-        return ocupados;
     }
 
     // ------------------------------------------------------------------
@@ -757,6 +866,18 @@ class CitasServiceConcurrencyIntegrationTest {
         }
     }
 
+    private void limpiarFechasAgenda() throws SQLException {
+        for (LocalDate fecha : fechasAgendaCreadas) {
+            try (Connection connection = dataSource.getConnection();
+                 PreparedStatement statement = connection.prepareStatement(
+                         "DELETE FROM agenda_dia_lock WHERE fecha = ?")) {
+                statement.setObject(1, fecha);
+                statement.executeUpdate();
+            }
+        }
+        fechasAgendaCreadas.clear();
+    }
+
     private LocalDateTime proximoHuecoDeLunesAViernesLibre() throws SQLException {
         return proximosDosHuecosDeLunesAViernesLibres().getFirst();
     }
@@ -790,9 +911,57 @@ class CitasServiceConcurrencyIntegrationTest {
     private String nombreDeBase() throws SQLException {
         Connection connection = DataSourceUtils.getConnection(dataSource);
         try {
-            return connection.getCatalog().toLowerCase(Locale.ROOT);
+            String catalogo = connection.getCatalog();
+            String configurada = nombreBaseConfigurada();
+            if (catalogo == null || !catalogo.equalsIgnoreCase(configurada)) {
+                throw new SQLException("El catálogo conectado no coincide con la base configurada para la prueba");
+            }
+            return configurada;
         } finally {
             DataSourceUtils.releaseConnection(connection, dataSource);
+        }
+    }
+
+    private String nombreBaseConfigurada() {
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("^jdbc:mysql://[^/]+/([^?]+)")
+                .matcher(datasourceUrl);
+        if (!matcher.find()) {
+            throw new IllegalStateException("La URL JDBC no contiene un nombre de base de datos");
+        }
+        return matcher.group(1);
+    }
+
+    private void comprobarBaseDePruebasVacia() throws SQLException {
+        List<String> tablasConDatos = new ArrayList<>();
+        List<String> tablas = List.of(
+                "usuario",
+                "reserva_correo",
+                "correo_reserva_activa",
+                "archivo_bloqueo",
+                "dia_bloqueado",
+                "agenda_dia_lock",
+                "cita",
+                "bloqueo_horario",
+                "usuario_eliminacion_pendiente");
+        try (Connection connection = dataSource.getConnection()) {
+            for (String tabla : tablas) {
+                try (PreparedStatement statement =
+                             connection.prepareStatement("SELECT COUNT(*) FROM " + tabla);
+                     ResultSet resultSet = statement.executeQuery()) {
+                    if (!resultSet.next()) {
+                        throw new SQLException("No se pudo comprobar el contenido de " + tabla);
+                    }
+                    if (resultSet.getLong(1) != 0) {
+                        tablasConDatos.add(tabla);
+                    }
+                }
+            }
+        }
+        if (!tablasConDatos.isEmpty()) {
+            throw new IllegalStateException(
+                    "La base hAIr_test debe estar aislada y vacía antes de ejecutar la prueba. "
+                    + "Tablas con datos preexistentes: " + tablasConDatos);
         }
     }
 }

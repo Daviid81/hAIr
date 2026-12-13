@@ -2,6 +2,7 @@ package es.hair.backend.citas.service;
 
 import es.hair.backend.citas.dao.CitaDao;
 import es.hair.backend.citas.dto.CrearCitaAdminRequest;
+import es.hair.backend.citas.TestDatabaseSafety;
 import es.hair.backend.citas.integration.DisponibilidadConsulta;
 import es.hair.backend.citas.integration.UsuarioConsulta;
 import es.hair.backend.citas.integration.UsuarioConsulta.DatosClienteCita;
@@ -9,10 +10,12 @@ import es.hair.backend.citas.integration.UsuarioConsulta.UsuarioActivoParaCita;
 import org.junit.jupiter.api.Test;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.datasource.DataSourceUtils;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -50,8 +53,12 @@ class CitaServiceRollbackIntegrationTest {
     @Autowired
     private EstadoPrueba estadoPrueba;
 
+    @Value("${spring.datasource.url}")
+    private String datasourceUrl;
+
     @Test
     void revierteElInsertTrasUnFalloPosteriorAInsertarSinTransaccionExterna() throws SQLException {
+        TestDatabaseSafety.assumeOnlyTestDatabase(datasourceUrl);
         assertTrue(AopUtils.isAopProxy(citaService),
                 "La llamada debe atravesar el proxy transaccional de Spring");
 
@@ -148,11 +155,13 @@ class CitaServiceRollbackIntegrationTest {
         }
 
         @Bean
+        @Primary
         DisponibilidadConsulta disponibilidadConsulta() {
             return inicio -> true;
         }
 
         @Bean
+        @Primary
         UsuarioConsulta usuarioConsulta(CitaDao citaDao, EstadoPrueba estadoPrueba) {
             return new UsuarioConsulta() {
                 @Override

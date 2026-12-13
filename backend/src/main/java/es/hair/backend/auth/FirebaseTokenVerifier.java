@@ -3,6 +3,7 @@ package es.hair.backend.auth;
 import com.google.auth.oauth2.GoogleCredentials;
 import com.google.firebase.FirebaseApp;
 import com.google.firebase.FirebaseOptions;
+import com.google.firebase.auth.AuthErrorCode;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseAuthException;
 import com.google.firebase.auth.FirebaseToken;
@@ -53,6 +54,22 @@ public class FirebaseTokenVerifier {
                 emailValue,
                 name instanceof String value ? value : "",
                 Boolean.TRUE.equals(emailVerified));
+    }
+
+    public void eliminarUsuario(String firebaseUid) throws FirebaseAuthException {
+        if (firebaseUid == null || firebaseUid.isBlank()) {
+            throw new IllegalArgumentException("El UID de Firebase es obligatorio");
+        }
+        if (firebaseAuth == null) {
+            throw new FirebaseAuthNoConfiguradoException();
+        }
+        try {
+            firebaseAuth.deleteUser(firebaseUid);
+        } catch (FirebaseAuthException e) {
+            if (e.getAuthErrorCode() != AuthErrorCode.USER_NOT_FOUND) {
+                throw e;
+            }
+        }
     }
 
     public static class FirebaseAuthNoConfiguradoException extends RuntimeException {

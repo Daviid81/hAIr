@@ -51,8 +51,7 @@ function perfilClienteValido(profile) {
     && apellidos.length > 0
     && apellidos.length <= 150
     && apellidos.toLowerCase() !== 'sin especificar'
-    && telefono.length <= 20
-    && /^\+?[0-9][0-9 ()-]{6,19}$/.test(telefono)
+    && /^[0-9]{9}$/.test(telefono)
 }
 
 function VerificarPerfil({
@@ -130,13 +129,13 @@ function VerificarPerfil({
               autoComplete="tel"
               className="in"
               id="perfil-telefono"
-              inputMode="tel"
-              maxLength={20}
+              maxLength={9}
               onChange={(event) => setTelefono(event.target.value)}
-              pattern="\+?[0-9][0-9 ()-]{6,19}"
-              placeholder="+34 600 000 000"
+              pattern="[0-9]{9}"
+              placeholder="600000000"
+              inputMode="numeric"
               required
-              title="Introduce un teléfono válido con prefijo opcional."
+              title="Introduce exactamente 9 dígitos, sin prefijo ni espacios."
               type="tel"
               value={telefono}
             />
@@ -294,8 +293,8 @@ function App() {
     if (mode === 'register' && !apellidos.trim()) {
       nextErrors.apellidos = 'Introduce tus apellidos.'
     }
-    if (mode === 'register' && !/^\+?[0-9][0-9 ()-]{6,19}$/.test(telefono.trim())) {
-      nextErrors.telefono = 'Introduce un teléfono válido.'
+    if (mode === 'register' && !/^[0-9]{9}$/.test(telefono.trim())) {
+      nextErrors.telefono = 'Introduce exactamente 9 dígitos, sin prefijo.'
     }
 
     setFieldErrors(nextErrors)
@@ -653,14 +652,14 @@ function App() {
                       aria-invalid={Boolean(fieldErrors.telefono)}
                       className="in"
                       id="telefono"
-                      inputMode="tel"
-                      maxLength={20}
+                      inputMode="numeric"
+                      maxLength={9}
                       onChange={(event) => {
                         setTelefono(event.target.value)
                         clearFieldError('telefono')
                       }}
-                      pattern="\+?[0-9][0-9 ()-]{6,19}"
-                      placeholder="+34 600 000 000"
+                      pattern="[0-9]{9}"
+                      placeholder="600000000"
                       type="tel"
                       value={telefono}
                     />

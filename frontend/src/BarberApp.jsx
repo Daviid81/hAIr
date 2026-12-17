@@ -300,8 +300,10 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
   const [subiendoPlantilla, setSubiendoPlantilla] = useState(false)
   const dialogoAbierto = dialogo !== null
   const menuRef = useRef(null)
+  const sidebarMenuRef = useRef(null)
   const tabsRef = useRef(null)
   const avatarRef = useRef(null)
+  const sidebarAvatarRef = useRef(null)
   const volverRef = useRef(null)
   const plantillaInputRef = useRef(null)
 
@@ -453,7 +455,12 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
       return
     }
     function fuera(event) {
-      if (!menuRef.current?.contains(event.target) && !avatarRef.current?.contains(event.target)) {
+      if (
+        !menuRef.current?.contains(event.target)
+        && !avatarRef.current?.contains(event.target)
+        && !sidebarMenuRef.current?.contains(event.target)
+        && !sidebarAvatarRef.current?.contains(event.target)
+      ) {
         setMenuAbierto(false)
       }
     }
@@ -708,7 +715,7 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
       }
 
       return (
-        <>
+        <div className="barber-create-dialog">
           <input
             aria-label="Buscar cliente"
             className="barber-input barber-create-search"
@@ -740,7 +747,7 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
             {!buscandoClientes && !errorBusqueda && !clientesEncontrados.length
               && <p>Ningún cliente coincide.</p>}
           </div>
-        </>
+        </div>
       )
     }
 
@@ -1049,7 +1056,6 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
             value={clave}
           />
         </div>
-        {cargandoDia && <div className="barber-empty" role="status">Cargando citas...</div>}
         <div className="barber-summary">
           <span><strong>{citasDia}</strong> citas</span>
           <span><strong>{tramosBloqueados.length}</strong> bloqueados</span>
@@ -1261,25 +1267,27 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
                   <small>{cliente.telefono || 'Sin teléfono'} · {cliente.email}</small>
                 </div>
               </button>
-              {cliente.estado === 'PENDIENTE' && (
+              <div className="barber-client-actions">
+                {cliente.estado === 'PENDIENTE' && (
+                  <button
+                    aria-label={`Eliminar a ${cliente.nombre} ${cliente.apellidos}`}
+                    className="barber-small barber-danger"
+                    disabled={guardando}
+                    onClick={() => eliminarClientePendiente(cliente)}
+                    type="button"
+                  >
+                    Eliminar
+                  </button>
+                )}
                 <button
-                  aria-label={`Eliminar a ${cliente.nombre} ${cliente.apellidos}`}
-                  className="barber-small barber-danger"
-                  disabled={guardando}
-                  onClick={() => eliminarClientePendiente(cliente)}
+                  className={`barber-small ${cliente.estado === 'ACTIVO' ? 'barber-danger' : ''}`}
+                  disabled={guardando || cliente.estado === 'PENDIENTE'}
+                  onClick={() => desactivarCliente(cliente)}
                   type="button"
                 >
-                  Eliminar
+                  {cliente.estado === 'ACTIVO' ? 'Desactivar' : cliente.estado === 'INACTIVO' ? 'Reactivar' : 'Pendiente'}
                 </button>
-              )}
-              <button
-                className={`barber-small ${cliente.estado === 'ACTIVO' ? 'barber-danger' : ''}`}
-                disabled={guardando || cliente.estado === 'PENDIENTE'}
-                onClick={() => desactivarCliente(cliente)}
-                type="button"
-              >
-                {cliente.estado === 'ACTIVO' ? 'Desactivar' : cliente.estado === 'INACTIVO' ? 'Reactivar' : 'Pendiente'}
-              </button>
+              </div>
             </div>
             {clienteSeleccionadoId === String(cliente.id) && (
               <section
@@ -1544,6 +1552,43 @@ function BarberApp({ profile, onLogout, authError, onThemeChange }) {
         </p>
       )}
       <nav className="barber-tabs" ref={tabsRef} role="tablist">
+        <div className="barber-sidebar-profile">
+          <button
+            aria-expanded={menuAbierto}
+            aria-haspopup="menu"
+            className="barber-sidebar-profile-button"
+            onClick={() => setMenuAbierto((abierto) => !abierto)}
+            ref={sidebarAvatarRef}
+            type="button"
+          >
+            <span className="barber-sidebar-avatar" aria-hidden="true">{iniciales(profile)}</span>
+            <span className="barber-sidebar-profile-copy">
+              <strong>{profile?.nombre} {profile?.apellidos}</strong>
+              <small>{profile?.email}</small>
+            </span>
+            <span aria-hidden="true">{menuAbierto ? '⌃' : '⌄'}</span>
+          </button>
+          {menuAbierto && (
+            <div className="barber-sidebar-profile-menu" ref={sidebarMenuRef} role="menu">
+              <button
+                className="barber-profile-row"
+                onClick={onThemeChange}
+                role="menuitem"
+                type="button"
+              >
+                <span>Cambiar tema</span><span aria-hidden="true">◐</span>
+              </button>
+              <button
+                className="barber-profile-row"
+                onClick={onLogout}
+                role="menuitem"
+                type="button"
+              >
+                <span>Cerrar sesión</span><span aria-hidden="true">⎋</span>
+              </button>
+            </div>
+          )}
+        </div>
         <button
           aria-selected={tab === 'citas'}
           className="barber-tab"

@@ -5,13 +5,6 @@ CREATE DATABASE IF NOT EXISTS hAIr
 
 USE hAIr;
 
-CREATE TABLE schema_version (
-    version INT UNSIGNED NOT NULL,
-    description VARCHAR(255) NOT NULL,
-    applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (version)
-) ENGINE=InnoDB;
-
 CREATE TABLE usuario (
     id BIGINT NOT NULL AUTO_INCREMENT,
     firebase_uid VARCHAR(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin NOT NULL,
@@ -179,12 +172,3 @@ CREATE TABLE bloqueo_horario (
     INDEX idx_bloqueo_fecha (fecha),
     CONSTRAINT chk_bloqueo_horario CHECK (hora_fin > hora_inicio)
 ) ENGINE=InnoDB;
-
-INSERT INTO schema_version (version, description)
-VALUES (1, 'Initial hAIr schema with Firebase identity and email reservations');
-
-INSERT INTO schema_version (version, description)
-VALUES (2, 'Durable Firebase account deletion outbox with retry leases');
-
-INSERT INTO schema_version (version, description)
-VALUES (3, 'Remove unused confirmation and statistics tables');

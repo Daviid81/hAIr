@@ -332,6 +332,76 @@ main {
   }
 }
 
+@media (min-width: 768px) {
+  #app {
+    max-width: 1180px;
+    border-inline: 1px solid var(--bd);
+  }
+
+  .top {
+    padding: 14px 18px;
+  }
+
+  main {
+    display: grid;
+    grid-template-columns: minmax(280px, 1fr) minmax(420px, 480px);
+    align-content: center;
+    align-items: center;
+    gap: 48px;
+    padding: 32px 48px 48px;
+  }
+
+  main > .brand,
+  main > .account-panel,
+  main > .notice,
+  main > .status-card,
+  main > form,
+  main > .foot {
+    grid-column: 2;
+  }
+
+  main > .brand {
+    grid-column: 1;
+    grid-row: 1 / span 3;
+    margin: 0;
+  }
+
+  main > .foot {
+    grid-row: auto;
+  }
+
+  .brand .logo {
+    width: 88px;
+    height: 88px;
+    font-size: 38px;
+  }
+
+  .brand h1 {
+    font-size: 34px;
+  }
+
+  .brand p {
+    max-width: 420px;
+    margin: 8px auto 0;
+    font-size: 16px;
+  }
+
+  .card {
+    padding: 24px;
+  }
+
+  .foot {
+    margin: 0;
+  }
+}
+
+@media (min-width: 1200px) {
+  main {
+    grid-template-columns: minmax(360px, 1fr) 520px;
+    gap: 72px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .toast {
     transition: none;

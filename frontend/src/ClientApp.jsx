@@ -239,9 +239,14 @@ function ClientApp({ profile, onLogout, onSaveProfile, authError, onThemeChange 
 
   async function guardarPerfil(event) {
     event.preventDefault()
+    const telefono = profileDraft.telefono.trim()
+    if (!/^[0-9]{9}$/.test(telefono)) {
+      setToast('Introduce exactamente 9 dígitos, sin prefijo.')
+      return
+    }
     setProfileSaving(true)
     try {
-      if (await onSaveProfile(profileDraft)) {
+      if (await onSaveProfile({ ...profileDraft, telefono })) {
         setToast('Perfil actualizado correctamente.')
         setView('chat')
       }
@@ -432,6 +437,38 @@ function ClientApp({ profile, onLogout, onSaveProfile, authError, onThemeChange 
       </header>
 
       <div className="client-toolbar">
+        <div className="client-sidebar-profile">
+          <button
+            aria-expanded={menuOpen}
+            aria-haspopup="menu"
+            className="client-sidebar-profile-button"
+            onClick={() => setMenuOpen((open) => !open)}
+            type="button"
+          >
+            <span className="client-sidebar-avatar" aria-hidden="true">{iniciales(profile)}</span>
+            <span className="client-sidebar-profile-copy">
+              <strong>{profile?.nombre} {profile?.apellidos}</strong>
+              <small>{profile?.email}</small>
+            </span>
+            <span aria-hidden="true">{menuOpen ? '⌃' : '⌄'}</span>
+          </button>
+          {menuOpen && (
+            <div className="client-sidebar-profile-menu" role="menu">
+              <button onClick={editarPerfil} role="menuitem" type="button">
+                <span>Editar perfil</span><span aria-hidden="true">✎</span>
+              </button>
+              <button onClick={() => showView('calendar')} role="menuitem" type="button">
+                <span>Agendar cita</span><span aria-hidden="true">📅</span>
+              </button>
+              <button onClick={onThemeChange} role="menuitem" type="button">
+                <span>Cambiar tema</span><span aria-hidden="true">◐</span>
+              </button>
+              <button onClick={onLogout} role="menuitem" type="button">
+                <span>Cerrar sesión</span><span aria-hidden="true">⎋</span>
+              </button>
+            </div>
+          )}
+        </div>
         <button
           className="client-toolbar-button"
           onClick={() => showView(view === 'appointments' || view === 'history' ? 'chat' : 'appointments')}
@@ -457,43 +494,51 @@ function ClientApp({ profile, onLogout, onSaveProfile, authError, onThemeChange 
           <section aria-labelledby="profile-title" className="client-scroll">
             <h2 id="profile-title">Editar perfil</h2>
             <form className="client-profile-form" onSubmit={guardarPerfil}>
-              <label>
-                Nombre
-                <input
-                  autoComplete="given-name"
-                  maxLength={100}
-                  onChange={(event) => setProfileDraft((draft) => ({ ...draft, nombre: event.target.value }))}
-                  required
-                  value={profileDraft.nombre}
-                />
-              </label>
-              <label>
-                Apellidos
-                <input
-                  autoComplete="family-name"
-                  maxLength={150}
-                  onChange={(event) => setProfileDraft((draft) => ({ ...draft, apellidos: event.target.value }))}
-                  required
-                  value={profileDraft.apellidos}
-                />
-              </label>
-              <label>
-                Teléfono
-                <input
-                  autoComplete="tel"
-                  inputMode="tel"
-                  maxLength={20}
-                  onChange={(event) => setProfileDraft((draft) => ({ ...draft, telefono: event.target.value }))}
-                  pattern="\+?[0-9][0-9 ()-]{6,19}"
-                  required
-                  title="Introduce un teléfono válido con prefijo opcional."
-                  type="tel"
-                  value={profileDraft.telefono}
-                />
-              </label>
-              <button className="client-primary" disabled={profileSaving} type="submit">
-                {profileSaving ? 'Guardando...' : 'Guardar cambios'}
-              </button>
+              <div className="client-profile-fields">
+                <label>
+                  Nombre
+                  <input
+                    autoComplete="given-name"
+                    maxLength={100}
+                    onChange={(event) => setProfileDraft((draft) => ({ ...draft, nombre: event.target.value }))}
+                    required
+                    value={profileDraft.nombre}
+                  />
+                </label>
+                <label>
+                  Apellidos
+                  <input
+                    autoComplete="family-name"
+                    maxLength={150}
+                    onChange={(event) => setProfileDraft((draft) => ({ ...draft, apellidos: event.target.value }))}
+                    required
+                    value={profileDraft.apellidos}
+                  />
+                </label>
+                <label className="client-profile-phone">
+                  Teléfono
+                  <input
+                    autoComplete="tel"
+                    inputMode="numeric"
+                    maxLength={9}
+                    onChange={(event) => setProfileDraft((draft) => ({ ...draft, telefono: event.target.value }))}
+                    pattern="[0-9]{9}"
+                    required
+                    placeholder="600000000"
+                    title="Introduce exactamente 9 dígitos, sin prefijo ni espacios."
+                    type="tel"
+                    value={profileDraft.telefono}
+                  />
+                </label>
+              </div>
+              <div className="client-profile-actions">
+                <button className="client-button" disabled={profileSaving} onClick={() => showView('chat')} type="button">
+                  Cancelar
+                </button>
+                <button className="client-primary" disabled={profileSaving} type="submit">
+                  {profileSaving ? 'Guardando...' : 'Guardar cambios'}
+                </button>
+              </div>
             </form>
           </section>
         )}
